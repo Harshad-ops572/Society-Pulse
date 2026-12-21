@@ -67,7 +67,7 @@ export default function KanbanBoard({
     );
   }
 
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>, targetCol: ComplaintStatus) => {
+  const handleDrop = (e: React.DragEvent<HTMLElement>, targetCol: ComplaintStatus) => {
     e.preventDefault();
     const droppedId = e.dataTransfer.getData('text/plain') || draggingId;
     setDraggingId(null);
