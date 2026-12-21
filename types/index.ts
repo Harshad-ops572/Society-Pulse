@@ -60,6 +60,9 @@ export interface IComplaint {
   reportCount: number;
   assignedTo?: string | null; // e.g. "Ramesh (Plumber)" or committee user name
   needsManualTriage: boolean;
+  aiConfidence?: number | null;
+  aiSource?: 'gemini' | 'heuristic';
+  safetyEscalated?: boolean;
   aiOverridden: boolean;
   originalAiCategory?: string | null;
   originalAiUrgency?: string | null;
@@ -160,6 +163,8 @@ export interface AITriageResult {
   urgencyReason: string;
   isSafetyRisk: boolean;
   confidence: number; // 0.0 to 1.0 confidence score
+  aiSource?: 'gemini' | 'heuristic';
+  scoreFactors?: string[];
   location: string;
   duplicateOfId: string | null;
   duplicateConfidence: number;

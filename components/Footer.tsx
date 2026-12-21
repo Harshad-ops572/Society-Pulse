@@ -3,115 +3,138 @@
 import React from 'react';
 import Link from 'next/link';
 import { useLanguage } from './LanguageContext';
-import { Sparkles, PhoneCall, ShieldCheck, Heart } from 'lucide-react';
+import { isPlaceholderPhone } from '@/lib/validators';
+import { Sparkles, PhoneCall, ShieldCheck } from 'lucide-react';
+
+interface HelplineItem {
+  name: string;
+  role: string;
+  phone: string;
+}
 
 export default function Footer() {
   const { t, language } = useLanguage();
-  const [helplineList, setHelplineList] = React.useState<Array<{ name: string; role: string; phone: string }>>([
-    { name: 'Security Main Gate', role: 'Security Desk', phone: '+91 00000 00000' },
-    { name: 'Lift AMC Supervisor', role: 'Emergency Escalation', phone: '+91 00000 00000' },
-    { name: 'Electrician Desk', role: 'Electrical Services', phone: '+91 00000 00000' },
-  ]);
+  const [helplineList, setHelplineList] = React.useState<HelplineItem[]>([]);
 
   React.useEffect(() => {
     fetch('/api/public/stats')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data && Array.isArray(data.helpline) && data.helpline.length > 0) {
-          setHelplineList(data.helpline);
+        if (data && Array.isArray(data.helpline)) {
+          const valid = (data.helpline as HelplineItem[]).filter(
+            (h) => h && !isPlaceholderPhone(h.phone)
+          );
+          setHelplineList(valid);
         }
       })
       .catch(() => {});
   }, []);
 
+  const hasHelplines = helplineList.length > 0;
+
   return (
-    <footer className="border-t border-white/10 bg-[#080c18] text-slate-400 text-xs py-10 transition-colors">
+    <footer className="border-t border-slate-200 dark:border-white/10 border-white/10 bg-[#080c18] footer-surface text-slate-400 text-sm py-10 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
+        <div
+          className={`grid grid-cols-1 gap-8 mb-8 ${
+            hasHelplines ? 'md:grid-cols-4' : 'md:grid-cols-3'
+          }`}
+        >
           {/* Brand */}
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-cyan-500 to-violet-600 flex items-center justify-center">
-                <Sparkles className="w-3.5 h-3.5 text-white" />
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-600 to-violet-600 flex items-center justify-center">
+                <Sparkles className="w-4 h-4 text-white" />
               </div>
               <span className="font-bold text-base text-slate-100">{t.appName}</span>
             </div>
-            <p className="text-slate-400 leading-relaxed text-xs">
-              {language === 'hi'
-                ? 'हाउसिंग सोसाइटी प्रबंधन के लिए अगली पीढ़ी का एआई ट्राइएज प्लेटफॉर्म।'
-                : 'Next-generation AI triage platform replacing chaotic WhatsApp groups for housing societies.'}
+            <p className="text-slate-300 leading-relaxed text-sm">
+              {t.footerTagline}
             </p>
-            <div className="flex items-center gap-2 text-[11px] text-emerald-400">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <div className="flex items-center gap-2 text-xs text-emerald-400">
+              <span className="relative flex h-2 w-2" aria-hidden="true">
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
               </span>
-              <span>{language === 'hi' ? 'एआई ट्राइएज सक्रिय है' : 'AI Triage Engine Active'}</span>
+              <span>{t.footerStatus}</span>
             </div>
           </div>
 
           {/* Quick links */}
           <div className="space-y-2">
-            <p className="text-slate-200 font-semibold text-xs tracking-wider uppercase">
-              {language === 'hi' ? 'त्वरित लिंक' : 'Quick Actions'}
+            <p className="text-slate-100 font-semibold text-xs tracking-wider uppercase">
+              {t.footerQuickActions}
             </p>
-            <ul className="space-y-1.5">
+            <ul className="space-y-1">
               <li>
-                <Link href="/report" className="hover:text-cyan-400 transition-colors">
+                <Link
+                  href="/report"
+                  className="inline-flex items-center min-h-[44px] md:min-h-0 md:py-1 hover:text-cyan-400 transition-colors"
+                >
                   {t.navReport}
                 </Link>
               </li>
               <li>
-                <Link href="/track" className="hover:text-cyan-400 transition-colors">
+                <Link
+                  href="/track"
+                  className="inline-flex items-center min-h-[44px] md:min-h-0 md:py-1 hover:text-cyan-400 transition-colors"
+                >
                   {t.navTrack}
                 </Link>
               </li>
               <li>
-                <Link href="/login" className="hover:text-cyan-400 transition-colors">
+                <Link
+                  href="/login"
+                  className="inline-flex items-center min-h-[44px] md:min-h-0 md:py-1 hover:text-cyan-400 transition-colors"
+                >
                   {t.navLogin}
                 </Link>
               </li>
             </ul>
           </div>
 
-          {/* Emergency contacts */}
-          <div className="space-y-2">
-            <p className="text-slate-200 font-semibold text-xs tracking-wider uppercase">
-              {language === 'hi' ? 'आपातकालीन संपर्क' : 'Society Helpline'}
-            </p>
-            <ul className="space-y-1.5 text-slate-400 text-xs">
-              {helplineList
-                .filter((h) => h.phone && h.phone.trim() !== '')
-                .map((item, idx) => (
-                  <li key={idx} className="flex items-center gap-2">
-                    <PhoneCall className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                    <span>
-                      {item.name}: <strong className="text-slate-300 font-mono">{item.phone}</strong>
-                    </span>
+          {/* Society Helpline (hidden entirely when no valid numbers are configured) */}
+          {hasHelplines && (
+            <div className="space-y-2">
+              <p className="text-slate-100 font-semibold text-xs tracking-wider uppercase">
+                {t.footerHelplineTitle}
+              </p>
+              <ul className="space-y-1 text-slate-300 text-sm">
+                {helplineList.map((item, idx) => (
+                  <li key={`${item.name}-${idx}`}>
+                    <a
+                      href={`tel:${item.phone.replace(/[^\d+]/g, '')}`}
+                      className="inline-flex items-center gap-2 min-h-[44px] md:min-h-0 md:py-1 hover:text-cyan-400 transition-colors"
+                    >
+                      <PhoneCall className="w-4 h-4 text-cyan-400 shrink-0" />
+                      <span>
+                        {item.name}:{' '}
+                        <strong className="text-slate-100 font-mono">{item.phone}</strong>
+                      </span>
+                    </a>
                   </li>
                 ))}
-            </ul>
-          </div>
+              </ul>
+            </div>
+          )}
 
           {/* Society Notice */}
           <div className="space-y-2">
-            <p className="text-slate-200 font-semibold text-xs tracking-wider uppercase flex items-center gap-1.5">
+            <p className="text-slate-100 font-semibold text-xs tracking-wider uppercase flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              {language === 'hi' ? 'कमेटी सूचना' : 'Resident Privacy'}
+              {t.footerPrivacyTitle}
             </p>
-            <p className="text-slate-400 text-xs leading-relaxed">
-              {language === 'hi'
-                ? 'शिकायतें केवल अधिकृत समिति सदस्यों और तकनीशियनों द्वारा ही देखी जाती हैं। सार्वजनिक रूप से केवल समग्र आंकड़े साझा किए जाते हैं।'
-                : 'Complaints are triaged strictly for authorized society committee members and technicians. Phone numbers remain private.'}
+            <p className="text-slate-300 text-sm leading-relaxed">
+              {t.footerPrivacyDesc}
             </p>
           </div>
         </div>
 
-        <div className="pt-6 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-3 text-slate-500 text-[11px]">
-          <p>© {new Date().getFullYear()} SocietyPulse. Built for residential communities.</p>
-          <p className="flex items-center gap-1">
-            <span>Empowering volunteer committees with AI.</span>
+        <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-slate-400 text-xs">
+          <p>
+            © {new Date().getFullYear()} SocietyPulse.{' '}
+            {language === 'hi' ? 'आवासीय समुदायों के लिए निर्मित।' : 'Built for residential communities.'}
           </p>
+          <p>{t.footerBottomNote}</p>
         </div>
       </div>
     </footer>

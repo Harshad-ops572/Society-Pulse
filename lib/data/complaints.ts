@@ -18,7 +18,7 @@ export const RESOLVED_STATUSES: ComplaintStatus[] = ['resolved', 'rejected'];
  * Shared MongoDB query filter for Active complaints
  * Excludes resolved, rejected, and archived complaints
  */
-export function activeFilter(additional: Record<string, any> = {}): Record<string, any> {
+export function activeFilter(additional: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     status: { $in: ACTIVE_STATUSES },
     archivedAt: null,
@@ -31,8 +31,8 @@ export function activeFilter(additional: Record<string, any> = {}): Record<strin
  */
 export function resolvedFilter(
   includeArchived: boolean = false,
-  additional: Record<string, any> = {}
-): Record<string, any> {
+  additional: Record<string, unknown> = {}
+): Record<string, unknown> {
   return {
     status: { $in: RESOLVED_STATUSES },
     ...(includeArchived ? {} : { archivedAt: null }),
@@ -58,7 +58,7 @@ export async function getActiveComplaints(
 ): Promise<IComplaint[]> {
   await connectDB();
 
-  const query: Record<string, any> = activeFilter();
+  const query: Record<string, unknown> = activeFilter();
 
   if (filters.status && filters.status !== 'all' && (ACTIVE_STATUSES as string[]).includes(filters.status)) {
     query.status = filters.status;
@@ -99,7 +99,7 @@ export async function getResolvedComplaints(
 ): Promise<IComplaint[]> {
   await connectDB();
 
-  const query: Record<string, any> = resolvedFilter(includeArchived);
+  const query: Record<string, unknown> = resolvedFilter(includeArchived);
 
   if (filters.status && filters.status !== 'all' && (RESOLVED_STATUSES as string[]).includes(filters.status)) {
     query.status = filters.status;
@@ -111,7 +111,7 @@ export async function getResolvedComplaints(
     query.wing = filters.wing;
   }
   if (filters.fromDate || filters.toDate) {
-    const dateQuery: Record<string, any> = {};
+    const dateQuery: Record<string, unknown> = {};
     if (filters.fromDate) dateQuery.$gte = new Date(filters.fromDate);
     if (filters.toDate) {
       const end = new Date(filters.toDate);
@@ -264,7 +264,7 @@ export async function reopenComplaint(
  * Delete complaints and permanently clean up all linked attachments without orphans
  */
 export async function deleteComplaintsWithAttachments(
-  filter: Record<string, any>,
+  filter: Record<string, unknown>,
   actor: { name: string; role: UserRole },
   reason: string,
   targetType: 'complaint' | 'attachment' | 'demo' | 'batch' = 'complaint'

@@ -1,8 +1,9 @@
 'use client';
 
 import React from 'react';
-import { IDigest, IDigestRow } from '@/types';
+import { IDigest } from '@/types';
 import { getUrgencyBadgeStyle } from '@/lib/utils';
+import { useLanguage } from '@/components/LanguageContext';
 import {
   Sparkles,
   AlertTriangle,
@@ -26,6 +27,8 @@ export default function DailyDigestCard({
   onQuickAction,
   onSelectComplaint,
 }: DailyDigestCardProps) {
+  const { t } = useLanguage();
+
   if (!digest) {
     return (
       <div className="glass-panel rounded-2xl p-6 border border-white/10 animate-pulse text-slate-400 text-xs">
@@ -35,6 +38,10 @@ export default function DailyDigestCard({
   }
 
   const { stats, summaryHeadline, rows } = digest;
+  const urgencyRank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+  const sortedRows = [...rows].sort(
+    (a, b) => (urgencyRank[a.urgency] ?? 4) - (urgencyRank[b.urgency] ?? 4)
+  );
 
   return (
     <div className="glass-panel rounded-2xl p-6 sm:p-7 border border-cyan-500/30 bg-gradient-to-br from-cyan-950/30 via-slate-900/60 to-violet-950/20 shadow-2xl relative overflow-hidden space-y-6">
@@ -131,87 +138,99 @@ export default function DailyDigestCard({
         </span>
 
         <div className="space-y-2">
-          {rows.map((row) => {
-            const urgencyBadge = getUrgencyBadgeStyle(row.urgency);
-            return (
-              <div
-                key={row.complaintId}
-                className="p-3.5 rounded-xl bg-white/5 hover:bg-white/[0.08] border border-white/5 transition-all flex flex-col md:flex-row md:items-center justify-between gap-3 group"
-              >
+          {sortedRows.length === 0 ? (
+            <div className="p-6 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-center space-y-1">
+              <CheckCircle2 className="w-6 h-6 text-emerald-400 mx-auto" />
+              <p className="text-base font-bold text-slate-100">{t.noOpenIssuesTitle}</p>
+              <p className="text-sm text-slate-300">{t.noOpenIssuesDesc}</p>
+            </div>
+          ) : (
+            sortedRows.map((row) => {
+              const urgencyBadge = getUrgencyBadgeStyle(row.urgency);
+              return (
                 <div
-                  onClick={() => onSelectComplaint(row.complaintId)}
-                  className="cursor-pointer space-y-1 flex-1"
+                  key={row.complaintId}
+                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/[0.08] border border-white/5 transition-all flex flex-col md:flex-row md:items-center justify-between gap-3 group"
                 >
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono font-bold text-cyan-300 text-xs">
-                      {row.complaintId}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${urgencyBadge.bg} ${urgencyBadge.border}`}
-                    >
-                      {row.urgency}
-                    </span>
-                    <span className="text-[11px] text-slate-400 font-semibold">
-                      Wing {row.wing} ({row.flatNumber})
-                    </span>
-                    {row.isSafetyRisk && (
-                      <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 text-[10px] font-bold">
-                        ⚠️ Safety
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs font-medium text-slate-100 group-hover:text-cyan-200 transition-colors">
-                    {row.summary}
-                  </p>
-                  <p className="text-[11px] text-slate-400 italic">
-                    AI suggested: {row.suggestedAction}
-                  </p>
-                </div>
-
-                {/* 1-Tap Quick Action Buttons */}
-                <div className="flex items-center gap-1.5 shrink-0 self-end md:self-center">
-                  <button
-                    type="button"
-                    onClick={() => onQuickAction(row.complaintId, 'assigned')}
-                    className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-semibold border border-white/10 flex items-center gap-1 transition-colors"
-                    title="Assign to technician"
-                  >
-                    <Wrench className="w-3 h-3 text-cyan-400" />
-                    <span>Assign</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onQuickAction(row.complaintId, 'in_progress')}
-                    className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold border border-amber-500/30 flex items-center gap-1 transition-colors"
-                    title="Mark in progress"
-                  >
-                    <Clock className="w-3 h-3 text-amber-400" />
-                    <span>Start</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onQuickAction(row.complaintId, 'resolved')}
-                    className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold border border-emerald-500/30 flex items-center gap-1 transition-colors"
-                    title="Mark resolved"
-                  >
-                    <Check className="w-3 h-3 text-emerald-400" />
-                    <span>Resolve</span>
-                  </button>
-
-                  <button
-                    type="button"
+                  <div
                     onClick={() => onSelectComplaint(row.complaintId)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-white"
-                    title="Open details"
+                    className="cursor-pointer space-y-1 flex-1"
                   >
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono font-bold text-cyan-300 text-xs">
+                        {row.complaintId}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${urgencyBadge.bg} ${urgencyBadge.border}`}
+                      >
+                        {row.urgency}
+                      </span>
+                      <span className="text-[11px] text-slate-400 font-semibold">
+                        Wing {row.wing} ({row.flatNumber})
+                      </span>
+                      {row.isSafetyRisk && (
+                        <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 text-[10px] font-bold">
+                          Safety
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-medium text-slate-100 group-hover:text-cyan-200 transition-colors">
+                      {row.summary}
+                    </p>
+                    <p className="text-[11px] text-slate-400 italic">
+                      AI suggested: {row.suggestedAction}
+                    </p>
+                  </div>
+
+                  {/* 1-Tap Quick Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-end md:self-center">
+                    <button
+                      type="button"
+                      onClick={() => onQuickAction(row.complaintId, 'assigned')}
+                      aria-label={`Assign ${row.complaintId}`}
+                      className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-semibold border border-white/10 flex items-center gap-1 transition-colors cursor-pointer"
+                      title="Assign to technician"
+                    >
+                      <Wrench className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
+                      <span>Assign</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onQuickAction(row.complaintId, 'in_progress')}
+                      aria-label={`Start work on ${row.complaintId}`}
+                      className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold border border-amber-500/30 flex items-center gap-1 transition-colors cursor-pointer"
+                      title="Mark in progress"
+                    >
+                      <Clock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                      <span>Start</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onQuickAction(row.complaintId, 'resolved')}
+                      aria-label={`Resolve ${row.complaintId}`}
+                      className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold border border-emerald-500/30 flex items-center gap-1 transition-colors cursor-pointer"
+                      title="Mark resolved"
+                    >
+                      <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                      <span>Resolve</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onSelectComplaint(row.complaintId)}
+                      aria-label={`Open details for ${row.complaintId}`}
+                      className="min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] flex items-center justify-center rounded-lg text-slate-300 hover:text-white cursor-pointer"
+                      title="Open details"
+                    >
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </div>
     </div>

@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { ISettings, IUser } from '@/types';
+import { helplineEntrySchema, indianPhoneSchema, isPlaceholderPhone } from '@/lib/validators';
 import {
-  Settings,
   Users,
   Clock,
   Shield,
@@ -20,7 +20,6 @@ import {
   AlertOctagon,
   History,
   FileText,
-  Calendar,
   Archive,
 } from 'lucide-react';
 
@@ -79,9 +78,40 @@ export default function AdminPage() {
   const [newUserPhone, setNewUserPhone] = useState('');
   const [isAddingUser, setIsAddingUser] = useState(false);
 
+  // Validation errors for helpline rows & member phone
+  const [helplineErrors, setHelplineErrors] = useState<Record<number, string>>({});
+  const [newUserPhoneError, setNewUserPhoneError] = useState<string | null>(null);
+
   // Trigger cron simulation state
   const [cronRunning, setCronRunning] = useState(false);
   const [cronMessage, setCronMessage] = useState<string | null>(null);
+
+  const loadAdminData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [settingsRes, dataRes] = await Promise.all([
+        fetch('/api/settings'),
+        fetch('/api/admin/data-management'),
+      ]);
+      const data = await settingsRes.json();
+      const dataMgmt = await dataRes.json();
+      if (data.settings) {
+        const cleanedHelpline = Array.isArray(data.settings.helpline)
+          ? data.settings.helpline.map((entry: { name: string; role: string; phone: string }) => ({
+              ...entry,
+              phone: isPlaceholderPhone(entry.phone) ? '' : entry.phone,
+            }))
+          : [];
+        setSettings({ ...data.settings, helpline: cleanedHelpline });
+      }
+      if (data.users) setUsers(data.users);
+      if (dataMgmt.counts) setDataPreview(dataMgmt);
+    } catch (err) {
+      console.error('Failed to load settings:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     // Check if admin
@@ -95,30 +125,11 @@ export default function AdminPage() {
           router.push('/dashboard');
         } else {
           setCurrentUser(data.user);
-          loadAdminData();
+          void loadAdminData();
         }
       })
       .catch(() => router.push('/login'));
-  }, [router]);
-
-  const loadAdminData = async () => {
-    try {
-      setLoading(true);
-      const [settingsRes, dataRes] = await Promise.all([
-        fetch('/api/settings'),
-        fetch('/api/admin/data-management'),
-      ]);
-      const data = await settingsRes.json();
-      const dataMgmt = await dataRes.json();
-      if (data.settings) setSettings(data.settings);
-      if (data.users) setUsers(data.users);
-      if (dataMgmt.counts) setDataPreview(dataMgmt);
-    } catch (err) {
-      console.error('Failed to load settings:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [router, loadAdminData]);
 
   const executeDataAction = async () => {
     if (!pendingAction) return;
@@ -157,12 +168,28 @@ export default function AdminPage() {
     if (!settings) return;
     setErrorMessage(null);
     setSaveSuccess(false);
+    setHelplineErrors({});
+
+    const nextHelpline = settings.helpline || [];
+    const rowErrors: Record<number, string> = {};
+    nextHelpline.forEach((entry, idx) => {
+      const check = helplineEntrySchema.safeParse(entry);
+      if (!check.success) {
+        rowErrors[idx] = check.error.issues[0]?.message || 'Invalid helpline entry';
+      }
+    });
+
+    if (Object.keys(rowErrors).length > 0) {
+      setHelplineErrors(rowErrors);
+      setErrorMessage('Please fix the highlighted helpline entries before saving.');
+      return;
+    }
 
     try {
       const res = await fetch('/api/settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({ ...settings, helpline: nextHelpline }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to update settings');
@@ -176,6 +203,12 @@ export default function AdminPage() {
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    setNewUserPhoneError(null);
+    const phoneCheck = indianPhoneSchema.safeParse(newUserPhone);
+    if (!phoneCheck.success) {
+      setNewUserPhoneError(phoneCheck.error.issues[0]?.message || 'Invalid Indian phone number');
+      return;
+    }
     try {
       const res = await fetch('/api/settings', {
         method: 'POST',
@@ -185,7 +218,7 @@ export default function AdminPage() {
           email: newUserEmail,
           password: newUserPassword,
           role: newUserRole,
-          phone: newUserPhone,
+          phone: newUserPhone.trim(),
         }),
       });
       const data = await res.json();
@@ -196,9 +229,10 @@ export default function AdminPage() {
       setNewUserEmail('');
       setNewUserPassword('');
       setNewUserPhone('');
+      setNewUserPhoneError(null);
       loadAdminData();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Error adding member');
+      setErrorMessage(err instanceof Error ? err.message : 'Error adding member');
     }
   };
 
@@ -206,11 +240,15 @@ export default function AdminPage() {
     setCronRunning(true);
     setCronMessage(null);
     try {
-      const res = await fetch('/api/cron/escalate?secret=local-cron-secret-123', { method: 'POST' });
+      const res = await fetch('/api/cron/escalate', { method: 'POST' });
       const data = await res.json();
-      setCronMessage(`SLA Escalation executed: ${data.escalatedCount || 0} complaints evaluated`);
+      if (!res.ok) {
+        setCronMessage(data.error || 'Failed to run SLA escalation');
+      } else {
+        setCronMessage(`SLA Escalation executed: ${data.escalatedCount || 0} complaints escalated`);
+      }
     } catch {
-      setCronMessage('Escalation run completed');
+      setCronMessage('Error running SLA escalation');
     } finally {
       setCronRunning(false);
     }
@@ -417,7 +455,9 @@ export default function AdminPage() {
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-xs font-bold text-slate-200">Public Society Helpline Contacts</span>
-                <p className="text-[11px] text-slate-400">Entries with empty phone numbers are hidden from public view.</p>
+                <p className="text-[11px] text-slate-400">
+                  Leave a phone number blank to hide that row from residents. Accepts Indian mobile, landline, or 100/101/112.
+                </p>
               </div>
               <button
                 type="button"
@@ -425,69 +465,79 @@ export default function AdminPage() {
                   const current = settings.helpline || [];
                   setSettings({
                     ...settings,
-                    helpline: [...current, { name: 'Emergency Helpdesk', role: 'Support', phone: '+91 00000 00000' }],
+                    helpline: [...current, { name: '', role: '', phone: '' }],
                   });
                 }}
-                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 border border-white/10 transition-colors"
+                className="px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 border border-white/10 transition-colors"
               >
                 + Add Helpline Entry
               </button>
             </div>
 
             <div className="space-y-2">
-              {(settings.helpline || [
-                { name: 'Security Main Gate', role: 'Security Desk', phone: '+91 00000 00000' },
-                { name: 'Lift AMC Supervisor', role: 'Emergency Escalation', phone: '+91 00000 00000' },
-                { name: 'Electrician Desk', role: 'Electrical Services', phone: '+91 00000 00000' },
-              ]).map((entry, idx) => (
-                <div key={idx} className="flex flex-col sm:flex-row items-center gap-2 p-2.5 rounded-xl bg-black/20 border border-white/5">
-                  <input
-                    type="text"
-                    value={entry.name}
-                    onChange={(e) => {
-                      const list = [...(settings.helpline || [])];
-                      if (!list[idx]) list[idx] = { name: '', role: '', phone: '' };
-                      list[idx].name = e.target.value;
-                      setSettings({ ...settings, helpline: list });
-                    }}
-                    placeholder="Contact Name"
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-200"
-                  />
-                  <input
-                    type="text"
-                    value={entry.role}
-                    onChange={(e) => {
-                      const list = [...(settings.helpline || [])];
-                      if (!list[idx]) list[idx] = { name: '', role: '', phone: '' };
-                      list[idx].role = e.target.value;
-                      setSettings({ ...settings, helpline: list });
-                    }}
-                    placeholder="Role / Desk"
-                    className="w-full sm:w-36 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-200"
-                  />
-                  <input
-                    type="text"
-                    value={entry.phone}
-                    onChange={(e) => {
-                      const list = [...(settings.helpline || [])];
-                      if (!list[idx]) list[idx] = { name: '', role: '', phone: '' };
-                      list[idx].phone = e.target.value;
-                      setSettings({ ...settings, helpline: list });
-                    }}
-                    placeholder="Phone Number"
-                    className="w-full sm:w-44 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-200 font-mono"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const list = (settings.helpline || []).filter((_, i) => i !== idx);
-                      setSettings({ ...settings, helpline: list });
-                    }}
-                    className="px-2 py-1 text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"
-                    title="Remove entry"
-                  >
-                    Remove
-                  </button>
+              {(settings.helpline || []).length === 0 && (
+                <p className="text-xs text-slate-400 italic p-3 rounded-xl bg-black/20 border border-white/5">
+                  No helpline contacts configured. The helpline section is hidden from public pages until you add a valid number.
+                </p>
+              )}
+              {(settings.helpline || []).map((entry, idx) => (
+                <div key={idx} className="p-2.5 rounded-xl bg-black/20 border border-white/5 space-y-1.5">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <input
+                      type="text"
+                      value={entry.name}
+                      onChange={(e) => {
+                        const list = [...(settings.helpline || [])];
+                        list[idx] = { ...list[idx], name: e.target.value };
+                        setSettings({ ...settings, helpline: list });
+                        setHelplineErrors((prev) => ({ ...prev, [idx]: '' }));
+                      }}
+                      placeholder="Contact Name (e.g. Security Gate)"
+                      className="flex-1 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-200"
+                    />
+                    <input
+                      type="text"
+                      value={entry.role}
+                      onChange={(e) => {
+                        const list = [...(settings.helpline || [])];
+                        list[idx] = { ...list[idx], role: e.target.value };
+                        setSettings({ ...settings, helpline: list });
+                        setHelplineErrors((prev) => ({ ...prev, [idx]: '' }));
+                      }}
+                      placeholder="Role / Desk"
+                      className="w-full sm:w-40 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-200"
+                    />
+                    <input
+                      type="tel"
+                      value={entry.phone}
+                      onChange={(e) => {
+                        const list = [...(settings.helpline || [])];
+                        list[idx] = { ...list[idx], phone: e.target.value };
+                        setSettings({ ...settings, helpline: list });
+                        setHelplineErrors((prev) => ({ ...prev, [idx]: '' }));
+                      }}
+                      placeholder="+91 98765 43210"
+                      aria-invalid={Boolean(helplineErrors[idx])}
+                      className={`w-full sm:w-48 px-3 py-2 rounded-lg bg-white/5 border text-xs text-slate-200 font-mono ${
+                        helplineErrors[idx] ? 'border-red-500/70' : 'border-white/10'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const list = (settings.helpline || []).filter((_, i) => i !== idx);
+                        setSettings({ ...settings, helpline: list });
+                        setHelplineErrors({});
+                      }}
+                      className="px-3 py-2 text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"
+                      title="Remove entry"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  {helplineErrors[idx] && (
+                    <p className="text-[11px] text-red-300 pl-1">{helplineErrors[idx]}</p>
+                  )}
                 </div>
               ))}
             </div>
@@ -637,14 +687,23 @@ export default function AdminPage() {
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1">Phone</label>
+                <label className="block text-slate-300 mb-1">Phone (Optional)</label>
                 <input
                   type="tel"
                   value={newUserPhone}
-                  onChange={(e) => setNewUserPhone(e.target.value)}
-                  placeholder="+91 98200 00000"
-                  className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-slate-100"
+                  onChange={(e) => {
+                    setNewUserPhone(e.target.value);
+                    setNewUserPhoneError(null);
+                  }}
+                  placeholder="+91 98200 12345"
+                  aria-invalid={Boolean(newUserPhoneError)}
+                  className={`w-full px-3 py-2 rounded-lg bg-black/40 border text-slate-100 ${
+                    newUserPhoneError ? 'border-red-500/70' : 'border-white/10'
+                  }`}
                 />
+                {newUserPhoneError && (
+                  <p className="text-[11px] text-red-300 mt-1">{newUserPhoneError}</p>
+                )}
               </div>
             </div>
 

@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   FileText,
   Upload,
@@ -11,7 +10,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   RotateCcw,
-  Clock,
   Layers,
   ChevronDown,
   ChevronUp,
@@ -22,10 +20,9 @@ import {
 } from 'lucide-react';
 import { SAMPLE_WHATSAPP_CHAT } from '@/lib/whatsappParser';
 import { CandidateImportTicket } from '@/app/api/import/whatsapp/route';
-import { ComplaintCategory, UrgencyLevel } from '@/types';
+import { ComplaintCategory } from '@/types';
 
 export default function WhatsAppImportPage() {
-  const router = useRouter();
 
   // Input states
   const [chatText, setChatText] = useState('');
@@ -105,8 +102,12 @@ export default function WhatsAppImportPage() {
       setStats(data.stats);
       // Select all candidate tickets by default
       setSelectedIds(new Set(data.candidates.map((c: CandidateImportTicket) => c.candidateId)));
-    } catch (err: any) {
-      setParseError(err.message || 'Error communicating with AI parser. Your text is safely preserved.');
+    } catch (err: unknown) {
+      setParseError(
+        err instanceof Error
+          ? err.message
+          : 'Error communicating with AI parser. Your text is safely preserved.'
+      );
     } finally {
       setIsParsing(false);
     }
@@ -130,7 +131,11 @@ export default function WhatsAppImportPage() {
     setSelectedIds(next);
   };
 
-  const updateCandidateField = (id: string, field: keyof CandidateImportTicket, value: any) => {
+  const updateCandidateField = <K extends keyof CandidateImportTicket>(
+    id: string,
+    field: K,
+    value: CandidateImportTicket[K]
+  ) => {
     setCandidates((prev) =>
       prev.map((c) => (c.candidateId === id ? { ...c, [field]: value } : c))
     );
@@ -163,8 +168,8 @@ export default function WhatsAppImportPage() {
 
       setSavedBatchId(batchId);
       setSavedCount(data.importedCount);
-    } catch (err: any) {
-      alert(err.message || 'Import failed. Please try again.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Import failed. Please try again.');
     } finally {
       setIsSaving(false);
     }
@@ -188,8 +193,8 @@ export default function WhatsAppImportPage() {
 
       setUndoSuccess(true);
       setUndoMessage(data.message || 'Batch successfully removed from system.');
-    } catch (err: any) {
-      alert(err.message || 'Could not undo import.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Could not undo import.');
     } finally {
       setIsUndoing(false);
     }

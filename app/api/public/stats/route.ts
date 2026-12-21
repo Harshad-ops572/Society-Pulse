@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSettings } from '@/lib/dataStore';
 import { getActiveComplaints, getResolvedComplaints } from '@/lib/data/complaints';
-import ComplaintModel from '@/models/Complaint';
+import { isPlaceholderPhone } from '@/lib/validators';
 import { connectDB } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -9,11 +9,10 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     await connectDB();
-    const [activeComplaints, resolvedComplaints, settings, totalDocsCount] = await Promise.all([
+    const [activeComplaints, resolvedComplaints, settings] = await Promise.all([
       getActiveComplaints(),
       getResolvedComplaints({}, true),
       getSettings(),
-      ComplaintModel.countDocuments(),
     ]);
 
     // 1. Strictly active complaints
@@ -90,19 +89,21 @@ export async function GET() {
     const satisfactionPercent =
       ratingsCount > 0 ? Math.round((positiveRatings / ratingsCount) * 100) : null;
 
-    // 6. Demo data flag: true if all present records are flagged isDemo
-    const isDemoData =
-      allComplaints.length > 0 && allComplaints.every((c) => c.isDemo === true);
+    // 6. Demo data flags
+    const demoCount = allComplaints.filter((c) => c.isDemo === true).length;
+    const isDemoData = allComplaints.length > 0 && demoCount === allComplaints.length;
+    const hasDemoData = demoCount > 0;
 
-    // 7. Helpline numbers
-    const helpline =
-      settings?.helpline && settings.helpline.length > 0
-        ? settings.helpline
-        : [
-            { name: 'Security Main Gate', role: 'Security Desk', phone: '+91 00000 00000' },
-            { name: 'Lift AMC Supervisor', role: 'Emergency Escalation', phone: '+91 00000 00000' },
-            { name: 'Electrician Desk', role: 'Electrical Services', phone: '+91 00000 00000' },
-          ];
+    // 7. Helpline numbers: only expose real configured numbers from Settings
+    const helpline = Array.isArray(settings?.helpline)
+      ? settings.helpline
+          .filter((entry) => entry && !isPlaceholderPhone(entry.phone))
+          .map((entry) => ({
+            name: entry.name.trim(),
+            role: entry.role.trim(),
+            phone: entry.phone.trim(),
+          }))
+      : [];
 
     return NextResponse.json(
       {
@@ -113,6 +114,8 @@ export async function GET() {
         satisfactionPercent,
         countsByCategory,
         isDemoData,
+        hasDemoData,
+        demoCount,
         helpline,
         totalComplaints: allComplaints.length,
       },

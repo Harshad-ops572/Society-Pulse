@@ -37,7 +37,7 @@ Usage:
   console.log('🔄 Connecting to MongoDB database...');
   await connectDB();
 
-  const filter: Record<string, any> = {};
+  const filter: Record<string, unknown> = {};
 
   if (isDemo) {
     filter.isDemo = true;

@@ -78,11 +78,15 @@ function TrackContent() {
   useEffect(() => {
     const qId = searchParams.get('id');
     const qFlat = searchParams.get('flat');
-    if (qId) {
+    if (!qId) return;
+
+    const timer = window.setTimeout(() => {
       setComplaintIdInput(qId);
       if (qFlat) setFlatNumberInput(qFlat);
-      fetchComplaint(qId, qFlat || undefined);
-    }
+      void fetchComplaint(qId, qFlat || undefined);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [searchParams]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {

@@ -56,10 +56,10 @@ flowchart TD
     end
 
     subgraph AutomationEngine ["Background Cron Jobs (vercel.json)"]
-        Cron1["/api/cron/digest (Daily 8:00 AM IST)"] --> DailyDigestJob["Generate Prioritized Daily Digest"]
-        Cron2["/api/cron/escalate (Every 30 Mins)"] --> EscalationJob["SLA Breach Urgency Escalator"]
+        Cron1["/api/cron/digest (Daily 8:00 AM IST)"] --> EscalationJob["SLA Breach Urgency Escalator"]
+        EscalationJob --> DailyDigestJob["Generate Prioritized Daily Digest"]
+        DashUI -.->|"Lazy check (30m cooldown)"| EscalationJob
         DailyDigestJob --> DBRouter
-        EscalationJob --> DBRouter
     end
 
     DBRouter -.-> TrackUI
@@ -78,7 +78,7 @@ flowchart TD
    - Classifies issues into **8 core categories**: *Water, Lift, Parking, Noise, Cleaning, Electrical, Security, Other*.
    - Assigns objective **Urgency Scores (0–100)** and flags immediate **Safety Risks** (sparking wire, elevator impact, water contamination).
    - **Semantic Duplicate Detection**: Identifies matching issues in the same wing/category, links them, and increments `reportCount` to elevate parent urgency automatically.
-   - Provider abstraction behind `lib/ai.ts` with zero-failure heuristic fallback.
+   - Provider abstraction behind `lib/ai.ts` with a rule-based heuristic fallback when the AI service is unavailable.
 3. **Resident Live Tracking (`/track`)**:
    - Look up complaints by Complaint ID (e.g. `SP-2026-0042`) and Flat Number.
    - Vertical animated timeline with committee timestamps and contractor updates.
@@ -200,13 +200,13 @@ To connect SocietyPulse to a hosted cloud MongoDB database:
    - `MONGODB_URI`
    - `GEMINI_API_KEY`
    - `NEXTAUTH_SECRET`
-   - `NEXTAUTH_URL` (set to your Vercel URL, e.g. `https://society-pulse.vercel.app`)
+   - `NEXTAUTH_URL` (set to your live URL, e.g. `https://society-pulse-s1pi.vercel.app/`)
    - `CRON_SECRET`
 4. **Deploy**:
    - Click **Deploy**. Vercel will build and deploy the Next.js App Router app.
-   - Vercel automatically detects `vercel.json` and schedules the crons:
-     - `/api/cron/digest` at `08:00 AM IST` (`30 2 * * *` UTC)
-     - `/api/cron/escalate` every 30 minutes (`*/30 * * * *`)
+   - Vercel automatically detects `vercel.json` and schedules the daily cron:
+     - `/api/cron/digest` at `08:00 AM IST` (`30 2 * * *` UTC) — runs SLA escalation before building the daily digest.
+   - **Vercel Hobby plan note:** Hobby only allows **daily** cron jobs, so sub-hourly escalation is not scheduled in `vercel.json`. Instead, SLA escalation runs automatically inside the daily digest cron **and lazily on dashboard load** (via `/api/digest`, throttled to once every 30 minutes per instance). `/api/cron/escalate` remains available for Vercel Pro plans or external schedulers, or on-demand from `/admin`.
 5. **Seed Production Database**:
    - Run `npm run seed` locally with the production `MONGODB_URI` set in `.env.local` to populate initial users and baseline complaints.
 

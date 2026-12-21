@@ -1,13 +1,15 @@
 # 🎬 SocietyPulse — 2-Minute Demo Script
 
-Welcome to **SocietyPulse**, the production-ready AI complaint triage system replacing chaotic WhatsApp groups for housing societies (~100-500 flats).
+Welcome to **SocietyPulse**, the AI complaint triage system replacing chaotic WhatsApp groups for housing societies (~100-500 flats).
+
+> **Live Demo:** [https://society-pulse-s1pi.vercel.app/](https://society-pulse-s1pi.vercel.app/)
 
 ---
 
 ## ⏱️ Step-by-Step 2-Minute Demo Walkthrough
 
 ### 0:00 - 0:25 | 3D Society Hero & Multilingual Resident Landing (`/`)
-1. **Open** `http://localhost:3000`.
+1. **Open** `https://society-pulse-s1pi.vercel.app/` (or `http://localhost:3000` locally).
 2. Notice the **3D Housing Society Digital Twin** hero: low-poly towers with softly glowing windows, a moving elevator cabin, and zero-G floating ambient particles.
 3. Click the **Language Toggle** in the top right to switch between **English** and **हिंदी** — observe instant bilingual translation.
 4. Review the live public statistics strip: **Active Issues**, **Resolved This Month**, and **Average Resolution Time (12h)**.

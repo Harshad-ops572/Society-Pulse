@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
+import { useLanguage } from '@/components/LanguageContext';
 import {
   Sparkles,
   ShieldAlert,
@@ -19,7 +20,6 @@ import {
   Zap,
   Users,
   AlertTriangle,
-  ArrowRight,
   Shield,
   Loader2,
 } from 'lucide-react';
@@ -100,7 +100,18 @@ interface PublicTicket {
   isSafetyRisk: boolean;
 }
 
+function subscribeReducedMotion(callback: () => void) {
+  const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  mq.addEventListener('change', callback);
+  return () => mq.removeEventListener('change', callback);
+}
+
+function getReducedMotionSnapshot() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export default function ChaosToClarity() {
+  const { language } = useLanguage();
   const [viewMode, setViewMode] = useState<'phone' | 'textarea'>('phone');
   const [chatInput, setChatInput] = useState(SAMPLE_CHAT_TEXT);
   const [isSampleActive, setIsSampleActive] = useState(true);
@@ -116,17 +127,11 @@ export default function ChaosToClarity() {
     ticketsCount: 3,
   });
 
-  const [reducedMotion, setReducedMotion] = useState(false);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      if (mq.matches) {
-        setReducedMotion(true);
-        setHasTriaged(true);
-      }
-    }
-  }, []);
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    () => false
+  );
 
   const handleTriageChat = async () => {
     setIsTriaging(true);
@@ -234,20 +239,26 @@ export default function ChaosToClarity() {
   };
 
   return (
-    <section className="w-full py-16 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-[#090e1c] via-[#070b14] to-[#090e1c] border-y border-white/10">
+    <section
+      id="chaos-to-clarity"
+      className="w-full py-16 px-4 sm:px-6 lg:px-8 section-band border-y scroll-mt-20"
+    >
       <div className="max-w-7xl mx-auto space-y-10">
         {/* Section Header */}
         <div className="text-center max-w-3xl mx-auto space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs font-bold uppercase tracking-wider">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-bold uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Live AI Chat Triage Engine</span>
+            <span>{language === 'hi' ? 'चैट से टिकट उदाहरण' : '12 Messages → 3 Actionable Tickets'}</span>
           </div>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-100 tracking-tight">
-            From WhatsApp chaos to a 5-minute digest
+            {language === 'hi'
+              ? 'व्हाट्सएप की भीड़ से स्पष्ट दैनिक सारांश तक'
+              : 'From WhatsApp chaos to a focused daily digest'}
           </h2>
-          <p className="text-sm text-slate-400 leading-relaxed">
-            In residential societies, life-safety emergencies get drowned in hundreds of greetings,
-            duplicates, and noise. Test our live AI engine with real chat text or paste your own group export.
+          <p className="text-base text-slate-300 leading-relaxed">
+            {language === 'hi'
+              ? 'ग्रुप चैट में ज़रूरी सुरक्षा शिकायतें अभिवादन और डुप्लीकेट संदेशों के बीच दब जाती हैं। नमूना चैट पर ट्राइएज चलाएँ या अपनी चैट पेस्ट करें।'
+              : 'In group chats, urgent safety complaints get buried under greetings and duplicate messages. Try sorting the sample chat or paste your own export.'}
           </p>
 
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
@@ -255,17 +266,17 @@ export default function ChaosToClarity() {
               type="button"
               disabled={isTriaging}
               onClick={handleTriageChat}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:opacity-95 disabled:opacity-50 text-white font-extrabold text-xs shadow-lg shadow-emerald-500/20 flex items-center gap-2 transition-all cursor-pointer"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:opacity-95 disabled:opacity-50 text-white font-bold text-sm shadow-md flex items-center gap-2 transition-all cursor-pointer"
             >
               {isTriaging ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>AI Triaging in progress...</span>
+                  <span>{language === 'hi' ? 'चैट का विश्लेषण हो रहा है...' : 'Sorting chat...'}</span>
                 </>
               ) : (
                 <>
                   <Sparkles className="w-4 h-4" />
-                  <span>Triage this chat with AI</span>
+                  <span>{language === 'hi' ? 'इस चैट को ट्राइएज करें' : 'Triage this chat with AI'}</span>
                 </>
               )}
             </button>
@@ -274,10 +285,10 @@ export default function ChaosToClarity() {
               <button
                 type="button"
                 onClick={handleResetToSample}
-                className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 text-sm font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset to Sample</span>
+                <RotateCcw className="w-4 h-4" />
+                <span>{language === 'hi' ? 'नमूना रीसेट करें' : 'Reset to sample'}</span>
               </button>
             )}
           </div>
@@ -292,10 +303,10 @@ export default function ChaosToClarity() {
 
         {/* 2-Column Comparison Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
-          {/* LEFT: Neutral Green Phone Mockup OR Editable Textarea */}
-          <div className="glass-panel rounded-3xl p-5 sm:p-6 border border-white/10 shadow-2xl bg-[#0b1419]/90 relative overflow-hidden flex flex-col min-h-[540px]">
+          {/* LEFT: Phone Chat Mockup OR Editable Textarea */}
+          <div className="glass-panel rounded-3xl p-5 sm:p-6 shadow-xl relative overflow-hidden flex flex-col min-h-[540px]">
             {/* Mock Chat Header */}
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10 bg-[#0f2420] -mx-5 sm:-mx-6 -mt-5 sm:-mt-6 p-4">
+            <div className="dark-chat-mock flex items-center justify-between pb-3 mb-4 border-b border-white/10 bg-[#0f2420] -mx-5 sm:-mx-6 -mt-5 sm:-mt-6 p-4">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-full bg-emerald-700 flex items-center justify-center font-bold text-white text-xs">
                   GP
@@ -351,7 +362,7 @@ export default function ChaosToClarity() {
 
             {/* View Mode 1: WhatsApp Phone Bubble Stream */}
             {viewMode === 'phone' ? (
-              <div className="space-y-2.5 max-h-[400px] overflow-y-auto pr-1 flex-1">
+              <div className="dark-chat-mock space-y-2.5 max-h-[400px] overflow-y-auto pr-1 flex-1">
                 {MESSY_MESSAGES.map((msg) => (
                   <motion.div
                     key={msg.id}
@@ -365,28 +376,28 @@ export default function ChaosToClarity() {
                         : { opacity: 1, scale: 1 }
                     }
                     transition={{ duration: 0.3 }}
-                    className={`p-2.5 rounded-2xl text-xs max-w-[85%] border shadow-sm ${
+                    className={`p-3 rounded-2xl text-sm max-w-[88%] border shadow-sm ${
                       msg.type === 'admin'
-                        ? 'ml-auto bg-[#005c4b] text-emerald-50 border-emerald-700/50'
+                        ? 'ml-auto bg-[#0f5146] text-emerald-50 border-emerald-700/50'
                         : msg.critical
-                        ? 'bg-[#2a1215] text-red-200 border-red-500/40 ring-1 ring-red-500/30'
-                        : 'bg-[#1f2c34] text-slate-100 border-white/5'
+                        ? 'bg-[#3b151a] text-red-100 border-red-500/50'
+                        : 'bg-[#1f2c34] text-slate-100 border-white/10'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-0.5">
                       <span
-                        className={`text-[10px] font-bold ${
-                          msg.critical ? 'text-red-400' : 'text-emerald-400'
+                        className={`text-xs font-bold ${
+                          msg.critical ? 'text-red-300' : 'text-emerald-300'
                         }`}
                       >
                         {msg.sender}
                       </span>
-                      <span className="text-[9px] text-slate-300 font-mono">{msg.time}</span>
+                      <span className="text-[11px] text-slate-200 font-mono">{msg.time}</span>
                     </div>
-                    <p className="leading-snug text-slate-200">{msg.text}</p>
+                    <p className="leading-snug text-slate-100">{msg.text}</p>
                     {msg.critical && (
-                      <span className="mt-1 inline-flex items-center gap-1 text-[9px] text-red-400 font-bold">
-                        <ShieldAlert className="w-3 h-3" /> Emergency buried in group chat!
+                      <span className="mt-1 inline-flex items-center gap-1 text-xs text-red-200 font-bold">
+                        <ShieldAlert className="w-3.5 h-3.5" /> Emergency buried in group chat
                       </span>
                     )}
                   </motion.div>
@@ -416,13 +427,15 @@ export default function ChaosToClarity() {
               </div>
             )}
 
-            <div className="mt-auto pt-3 border-t border-white/10 text-center text-[11px] text-slate-300">
-              ⚠️ Resident messages buried under greetings, duplicate queries, and banter.
+            <div className="mt-auto pt-3 border-t border-white/10 text-center text-xs text-slate-300">
+              {language === 'hi'
+                ? 'अभिवादन और दोहराए गए संदेशों के बीच मुख्य शिकायतें दब जाती हैं।'
+                : 'Resident complaints buried under greetings, duplicate queries, and banter.'}
             </div>
           </div>
 
           {/* RIGHT: Clean Prioritised Ticket List */}
-          <div className="glass-panel rounded-3xl p-5 sm:p-6 border border-cyan-500/20 shadow-2xl bg-[#091122]/90 relative flex flex-col min-h-[540px]">
+          <div className="glass-panel rounded-3xl p-5 sm:p-6 border border-cyan-500/25 shadow-xl relative flex flex-col min-h-[540px]">
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-cyan-400" />

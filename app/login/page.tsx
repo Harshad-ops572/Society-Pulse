@@ -96,7 +96,7 @@ export default function LoginPage() {
             </span>
           </div>
           <p className="text-[11px] text-slate-300 leading-snug">
-            Instantly explore ticket triage, 3D digital twin, and daily digest with full committee capabilities.
+            Explore ticket triage, the society map, and the daily digest with sample committee data.
           </p>
           <button
             type="button"

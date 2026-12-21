@@ -81,15 +81,32 @@ export function heuristicTriage(
     language = 'hinglish';
   }
 
-  // 2. Safety Risk Detection
+  // 2. Non-complaint chatter detection (greetings, thanks, festival wishes)
+  const chatterPatterns = [
+    /^(good morning|good night|good evening|gm|gn|namaste|ram ram|radhe radhe|thanks|thank you|ok noted|noted|okay|hi|hello|happy\s+\w+)/i,
+  ];
+  const issueHints = [
+    'lift', 'elevator', 'water', 'pani', 'paani', 'leak', 'spark', 'fire', 'gas', 'shock',
+    'current', 'bijli', 'light', 'garbage', 'kachra', 'parking', 'gaadi', 'car', 'noise',
+    'shor', 'music', 'security', 'gate', 'guard', 'lock', 'seepage', 'broken', 'stuck', 'fasa',
+    'band', 'bnd', 'लिफ्ट', 'पानी', 'बिजली', 'कचरा', 'शोर', 'सुरक्षा',
+  ];
+  const hasIssueHint = issueHints.some((hint) => lower.includes(hint));
+  const looksLikeChatter =
+    !hasIssueHint &&
+    (chatterPatterns.some((re) => re.test(text.trim())) || text.trim().split(/\s+/).length <= 3);
+
+  // 3. Safety Risk Detection (including common misspellings & Hindi)
   const safetyKeywords = [
     'spark',
     'sparking',
+    'spakring',
     'burn',
     'burning smell',
     'smoke',
     'dhua',
     'fire',
+    'aag',
     'current',
     'shock',
     'stuck',
@@ -110,21 +127,33 @@ export function heuristicTriage(
     'mitti jaisa',
     'contaminated',
     'poison',
+    'आग',
+    'धुआ',
+    'फंसा',
+    'फंसी',
+    'करंट',
   ];
-  const isSafetyRisk = safetyKeywords.some((k) => lower.includes(k));
+  const isSafetyRisk = !looksLikeChatter && safetyKeywords.some((k) => lower.includes(k));
+  const scoreFactors: string[] = [];
 
-  // 3. Category Detection with Misspellings & Mixed Script
+  // 4. Category Detection with Misspellings & Mixed Script
   let category: ComplaintCategory = 'other';
-  let confidence = 0.45;
+  let confidence = looksLikeChatter ? 0.35 : 0.45;
 
-  if (
+  if (looksLikeChatter) {
+    category = 'other';
+    confidence = 0.35;
+    scoreFactors.push('No actionable complaint keywords detected (possible chatter or greeting)');
+  } else if (
     lower.includes('water') ||
     lower.includes('pani') ||
     lower.includes('paani') ||
+    lower.includes('panni') ||
     lower.includes('nai aa raha') ||
     lower.includes('nahi aa raha') ||
     lower.includes('leak') ||
     lower.includes('nalka') ||
+    lower.includes('nalke') ||
     lower.includes('tank') ||
     lower.includes('pipe') ||
     lower.includes('tap') ||
@@ -134,11 +163,13 @@ export function heuristicTriage(
     lower.includes('नल')
   ) {
     category = 'water';
-    confidence = 0.92;
+    confidence = 0.9;
+    scoreFactors.push('Matched water/plumbing keywords');
   } else if (
     lower.includes('lift') ||
     lower.includes('elevator') ||
-    lower.includes('elevator shaft') ||
+    lower.includes('elivator') ||
+    lower.includes('elevater') ||
     lower.includes('fasa') ||
     lower.includes('fasi') ||
     lower.includes('atak') ||
@@ -147,15 +178,21 @@ export function heuristicTriage(
     lower.includes('लिफ्ट')
   ) {
     category = 'lift';
-    confidence = 0.94;
+    confidence = 0.92;
+    scoreFactors.push('Matched elevator/lift keywords');
   } else if (
     lower.includes('spark') ||
+    lower.includes('spakring') ||
     lower.includes('meter') ||
     lower.includes('bijli') ||
+    lower.includes('bijlee') ||
     lower.includes('batti') ||
     lower.includes('light') ||
     lower.includes('power') ||
     lower.includes('wire') ||
+    lower.includes('tarr') ||
+    lower.includes('eletrical') ||
+    lower.includes('electrical') ||
     lower.includes('tripping') ||
     lower.includes('switch') ||
     lower.includes('fuse') ||
@@ -165,7 +202,8 @@ export function heuristicTriage(
     lower.includes('करंट')
   ) {
     category = 'electrical';
-    confidence = 0.91;
+    confidence = 0.9;
+    scoreFactors.push('Matched electrical/power keywords');
   } else if (
     lower.includes('park') ||
     lower.includes('car') ||
@@ -180,7 +218,8 @@ export function heuristicTriage(
     lower.includes('पार्किंग')
   ) {
     category = 'parking';
-    confidence = 0.90;
+    confidence = 0.88;
+    scoreFactors.push('Matched parking/vehicle keywords');
   } else if (
     lower.includes('clean') ||
     lower.includes('kachra') ||
@@ -196,7 +235,8 @@ export function heuristicTriage(
     lower.includes('सफाई')
   ) {
     category = 'cleaning';
-    confidence = 0.89;
+    confidence = 0.87;
+    scoreFactors.push('Matched housekeeping/waste keywords');
   } else if (
     lower.includes('shor') ||
     lower.includes('noise') ||
@@ -210,7 +250,8 @@ export function heuristicTriage(
     lower.includes('शोर')
   ) {
     category = 'noise';
-    confidence = 0.88;
+    confidence = 0.86;
+    scoreFactors.push('Matched noise/disturbance keywords');
   } else if (
     lower.includes('security') ||
     lower.includes('guard') ||
@@ -222,25 +263,41 @@ export function heuristicTriage(
     lower.includes('barrier') ||
     lower.includes('lock') ||
     lower.includes('chori') ||
-    lower.includes('सुरक्षा')
+    lower.includes('सुरक्षा') ||
+    lower.includes('ताला')
   ) {
     category = 'security';
-    confidence = 0.87;
+    confidence = 0.85;
+    scoreFactors.push('Matched security/access keywords');
+  } else {
+    scoreFactors.push('No strong category keyword matched — flagged for manual review');
+  }
+
+  // Sarcasm hint lowers confidence slightly so humans double-check
+  const sarcasmHint = /(wah\s+kya|great job|amazing service|shabash|bahut badhiya|thank you for nothing)/i.test(lower);
+  if (sarcasmHint) {
+    confidence = Math.min(confidence, 0.62);
+    scoreFactors.push('Possible sarcastic phrasing detected — confirm manually');
   }
 
   if (isSafetyRisk) {
-    confidence = Math.max(confidence, 0.96);
+    confidence = Math.max(confidence, 0.92);
+    scoreFactors.push('Safety-hazard keyword triggered immediate priority escalation');
   }
 
-  // 4. Urgency Calculation
+  // 5. Urgency Calculation
   let urgency: UrgencyLevel = 'medium';
   let urgencyScore = 55;
   let urgencyReason = 'Standard residential issue requiring maintenance';
 
-  if (isSafetyRisk) {
+  if (looksLikeChatter) {
+    urgency = 'low';
+    urgencyScore = 15;
+    urgencyReason = 'Appears to be non-complaint chatter; review before creating work order';
+  } else if (isSafetyRisk) {
     urgency = 'critical';
     urgencyScore = 95;
-    urgencyReason = 'Immediate safety hazard detected requiring emergency action';
+    urgencyReason = 'Safety-hazard keyword detected requiring immediate committee attention';
   } else if (
     category === 'lift' ||
     (category === 'water' && (lower.includes('no water') || lower.includes('sukhe') || lower.includes('tanker')))
@@ -248,6 +305,7 @@ export function heuristicTriage(
     urgency = 'high';
     urgencyScore = 80;
     urgencyReason = `Major building service interruption in Wing ${wing}`;
+    scoreFactors.push(`Elevated urgency for essential service (${category})`);
   } else if (category === 'parking' || category === 'cleaning' || category === 'noise') {
     urgency = 'medium';
     urgencyScore = 55;
@@ -362,6 +420,8 @@ export function heuristicTriage(
     urgencyReason,
     isSafetyRisk,
     confidence,
+    aiSource: 'heuristic',
+    scoreFactors,
     location: commonArea || `Wing ${wing} Flat ${flatNumber}`,
     duplicateOfId,
     duplicateConfidence,
@@ -448,7 +508,9 @@ ${existingContext || 'None'}`;
 
     if (response.text) {
       const parsed = JSON.parse(response.text) as AITriageResult;
-      parsed.confidence = typeof parsed.confidence === 'number' ? parsed.confidence : 0.92;
+      parsed.confidence = typeof parsed.confidence === 'number' ? parsed.confidence : 0.9;
+      parsed.aiSource = 'gemini';
+      parsed.scoreFactors = parsed.scoreFactors || [parsed.urgencyReason];
       return parsed;
     }
   } catch (err) {

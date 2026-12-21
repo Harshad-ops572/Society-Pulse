@@ -1,10 +1,20 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Canvas } from '@react-three/fiber';
-import { OrbitControls, Text } from '@react-three/drei';
+import React, { useState, useSyncExternalStore } from 'react';
+import dynamic from 'next/dynamic';
 import { IComplaint } from '@/types';
-import { Layers, RotateCcw, MapPin, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Layers, RotateCcw, MapPin } from 'lucide-react';
+import type { WingHealth } from './SocietyMap3D';
+
+// Lazy-load Three.js / R3F ONLY when the user opens the 3D view
+const SocietyMap3D = dynamic(() => import('./SocietyMap3D'), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-full flex items-center justify-center text-slate-300 text-sm">
+      Loading optional 3D view...
+    </div>
+  ),
+});
 
 interface SocietyMapProps {
   complaints: IComplaint[];
@@ -12,8 +22,7 @@ interface SocietyMapProps {
   onSelectWing: (wing: string | null) => void;
 }
 
-// Compute wing severity: 'red' (critical), 'amber' (high), 'yellow' (medium), 'green' (clean)
-function getWingHealth(wing: string, complaints: IComplaint[]) {
+function getWingHealth(wing: string, complaints: IComplaint[]): WingHealth {
   const wingComplaints = complaints.filter(
     (c) => c.wing === wing && c.status !== 'resolved' && c.status !== 'rejected'
   );
@@ -23,17 +32,20 @@ function getWingHealth(wing: string, complaints: IComplaint[]) {
   const mediumCount = wingComplaints.filter((c) => c.urgency === 'medium').length;
   const lowCount = wingComplaints.filter((c) => c.urgency === 'low').length;
 
-  let color = '#22c55e'; // Green
-  let statusText = 'Normal';
+  let color = '#22c55e';
+  let statusText = 'All clear';
   if (criticalCount > 0) {
-    color = '#ef4444'; // Red
-    statusText = 'Critical Alert';
+    color = '#ef4444';
+    statusText = 'Critical alert';
   } else if (highCount > 0) {
-    color = '#f97316'; // Amber / Orange
-    statusText = 'High Attention';
+    color = '#f97316';
+    statusText = 'High attention';
   } else if (mediumCount > 0) {
-    color = '#eab308'; // Yellow
-    statusText = 'Moderate Issues';
+    color = '#eab308';
+    statusText = 'Moderate issues';
+  } else if (lowCount > 0) {
+    color = '#38bdf8';
+    statusText = 'Minor issues';
   }
 
   return {
@@ -48,249 +60,134 @@ function getWingHealth(wing: string, complaints: IComplaint[]) {
   };
 }
 
-function InteractiveTower({
-  wing,
-  position,
-  height,
-  selected,
-  onClick,
-  onHover,
-  health,
-}: {
-  wing: string;
-  position: [number, number, number];
-  height: number;
-  selected: boolean;
-  onClick: () => void;
-  onHover?: (hovered: boolean) => void;
-  health: { color: string; count: number };
-}) {
-  const [hovered, setHovered] = useState(false);
+function subscribeMedia(callback: () => void) {
+  const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  mq.addEventListener('change', callback);
+  window.addEventListener('resize', callback);
+  return () => {
+    mq.removeEventListener('change', callback);
+    window.removeEventListener('resize', callback);
+  };
+}
 
+function getPrefer2DSnapshot(): boolean {
+  if (typeof window === 'undefined') return true;
   return (
-    <group
-      position={position}
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      onPointerOver={(e) => {
-        e.stopPropagation();
-        setHovered(true);
-        if (onHover) onHover(true);
-      }}
-      onPointerOut={() => {
-        setHovered(false);
-        if (onHover) onHover(false);
-      }}
-    >
-      {/* Tower Body */}
-      <mesh position={[0, height / 2, 0]}>
-        <boxGeometry args={[1.8, height, 1.8]} />
-        <meshStandardMaterial
-          color={selected ? '#38bdf8' : hovered ? '#1e293b' : '#111827'}
-          roughness={0.4}
-          metalness={0.8}
-        />
-      </mesh>
-
-      {/* Health Glow Rim on Rooftop */}
-      <mesh position={[0, height + 0.1, 0]}>
-        <boxGeometry args={[1.9, 0.2, 1.9]} />
-        <meshStandardMaterial
-          color={health.color}
-          emissive={health.color}
-          emissiveIntensity={hovered || selected ? 2.5 : 1.2}
-        />
-      </mesh>
-
-      {/* Rooftop Water Tank */}
-      <mesh position={[0, height + 0.45, 0]}>
-        <cylinderGeometry args={[0.35, 0.35, 0.5, 12]} />
-        <meshStandardMaterial color="#0284c7" />
-      </mesh>
-
-      {/* Label Text */}
-      <Text
-        position={[0, height + 0.9, 0]}
-        fontSize={0.4}
-        color={selected ? '#38bdf8' : '#f8fafc'}
-        anchorX="center"
-        anchorY="middle"
-      >
-        {`Wing ${wing}`}
-      </Text>
-
-      {health.count > 0 && (
-        <Text
-          position={[0, height + 0.55, 1]}
-          fontSize={0.25}
-          color={health.color}
-          anchorX="center"
-          anchorY="middle"
-        >
-          {`${health.count} open`}
-        </Text>
-      )}
-
-      {/* Point Light casting ambient glow */}
-      <pointLight
-        position={[0, height + 0.3, 0]}
-        color={health.color}
-        intensity={selected ? 2 : 0.8}
-        distance={4}
-      />
-    </group>
+    window.innerWidth < 768 ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
 }
+
+const WINGS = ['A', 'B', 'C', 'D'];
 
 export default function SocietyMap({
   complaints,
   selectedWing,
   onSelectWing,
 }: SocietyMapProps) {
-  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  // Default to lightweight 2D view everywhere; 3D bundle loads only when explicitly opened
+  const prefer2D = useSyncExternalStore(subscribeMedia, getPrefer2DSnapshot, () => true);
+  const [userOpened3D, setUserOpened3D] = useState(false);
   const [hoveredWing, setHoveredWing] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const isMobile = window.innerWidth < 768;
-      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (isMobile || prefersReduced) {
-        setViewMode('2d');
-      }
-    }
-  }, []);
-
-  const wings = ['A', 'B', 'C', 'D'];
-  const towerConfigs = [
-    { wing: 'A', position: [-2.4, 0, -1] as [number, number, number], height: 3.8 },
-    { wing: 'B', position: [0, 0, -2.2] as [number, number, number], height: 5.2 },
-    { wing: 'C', position: [2.4, 0, -1] as [number, number, number], height: 4.2 },
-    { wing: 'D', position: [0, 0, 1.5] as [number, number, number], height: 3.2 },
-  ];
+  const show3D = userOpened3D && !prefer2D;
 
   return (
-    <div className="glass-panel rounded-2xl p-5 border border-white/10 space-y-4 relative overflow-hidden">
+    <section
+      aria-label="Society wing status map"
+      className="glass-panel rounded-2xl p-5 border border-white/10 space-y-4 relative overflow-hidden"
+    >
       {/* Header & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-cyan-400" />
-            <span className="text-sm font-bold text-slate-100">
-              Interactive Society Digital Twin
-            </span>
+            <MapPin className="w-4 h-4 text-cyan-400" aria-hidden="true" />
+            <h2 className="text-base font-bold text-slate-100">Society Wing Map</h2>
           </div>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Realtime severity telemetry. Click any tower to filter complaint queue.
+          <p className="text-sm text-slate-300 mt-0.5">
+            Select any wing to filter the complaint queue.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           {selectedWing && (
             <button
+              type="button"
               onClick={() => onSelectWing(null)}
-              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-slate-300 flex items-center gap-1 transition-colors"
+              className="min-h-[44px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-3 h-3" />
-              <span>Clear Filter (Wing {selectedWing})</span>
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Clear filter (Wing {selectedWing})</span>
             </button>
           )}
 
-          <button
-            onClick={() => setViewMode(viewMode === '3d' ? '2d' : '3d')}
-            className="px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors"
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Switch to {viewMode === '3d' ? '2D View' : '3D Twin'}</span>
-          </button>
+          {!prefer2D && (
+            <button
+              type="button"
+              onClick={() => setUserOpened3D((prev) => !prev)}
+              aria-pressed={show3D}
+              className="min-h-[44px] px-3.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Layers className="w-4 h-4" aria-hidden="true" />
+              <span>{show3D ? 'Switch to 2D View' : 'Open 3D View'}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Main Canvas / 2D Container */}
-      <div className="w-full h-72 sm:h-80 rounded-xl bg-[#070b14] border border-white/5 relative overflow-hidden">
-        {/* Floating Urgency Hover Tooltip */}
-        {hoveredWing && (
-          <div className="absolute top-3 left-3 z-20 p-2.5 rounded-xl bg-black/80 backdrop-blur-md border border-cyan-500/30 text-xs shadow-xl pointer-events-none transition-all">
-            <div className="font-extrabold text-cyan-300 flex items-center gap-1.5">
-              <span>Tower Wing {hoveredWing} Severity Telemetry</span>
-            </div>
-            <div className="flex items-center gap-2.5 mt-1 text-[11px] font-mono">
-              <span className="text-red-400">Critical: {getWingHealth(hoveredWing, complaints).criticalCount}</span>
+      {/* Main 2D Grid or Optional Lazy-Loaded 3D Canvas */}
+      <div
+        className={`w-full rounded-xl bg-[#070b14] border border-white/10 relative overflow-hidden ${
+          show3D ? 'h-80' : 'min-h-[180px]'
+        }`}
+      >
+        {show3D && hoveredWing && (
+          <div className="absolute top-3 left-3 z-20 p-2.5 rounded-xl bg-black/80 backdrop-blur-md border border-cyan-500/30 text-xs shadow-xl pointer-events-none">
+            <div className="font-bold text-cyan-300">Wing {hoveredWing}</div>
+            <div className="flex items-center gap-2.5 mt-1 text-xs font-mono">
+              <span className="text-red-400">Crit: {getWingHealth(hoveredWing, complaints).criticalCount}</span>
               <span className="text-orange-400">High: {getWingHealth(hoveredWing, complaints).highCount}</span>
               <span className="text-yellow-400">Med: {getWingHealth(hoveredWing, complaints).mediumCount}</span>
-              <span className="text-emerald-400">Low: {getWingHealth(hoveredWing, complaints).lowCount}</span>
             </div>
           </div>
         )}
 
-        {viewMode === '3d' ? (
-          <Canvas
-            camera={{ position: [0, 6, 8], fov: 45 }}
-            dpr={[1, 1.5]}
-            gl={{ antialias: true, alpha: true }}
-          >
-            <ambientLight intensity={0.4} color="#581c87" />
-            <directionalLight position={[5, 10, 5]} intensity={1.8} color="#06b6d4" />
-            <directionalLight position={[-5, 8, -5]} intensity={1.2} color="#ec4899" />
-
-            {/* Ground Plane */}
-            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]}>
-              <planeGeometry args={[14, 14]} />
-              <meshStandardMaterial color="#0d1424" roughness={0.8} />
-            </mesh>
-
-            {/* Towers */}
-            {towerConfigs.map((t) => {
-              const health = getWingHealth(t.wing, complaints);
-              return (
-                <InteractiveTower
-                  key={t.wing}
-                  wing={t.wing}
-                  position={t.position}
-                  height={t.height}
-                  selected={selectedWing === t.wing}
-                  onClick={() => onSelectWing(selectedWing === t.wing ? null : t.wing)}
-                  onHover={(isHovered) => setHoveredWing(isHovered ? t.wing : null)}
-                  health={health}
-                />
-              );
-            })}
-
-            <OrbitControls
-              enableZoom={false}
-              enablePan={false}
-              maxPolarAngle={Math.PI / 2.2}
-              minPolarAngle={Math.PI / 5}
-            />
-          </Canvas>
+        {show3D ? (
+          <SocietyMap3D
+            selectedWing={selectedWing}
+            onSelectWing={onSelectWing}
+            onHoverWing={setHoveredWing}
+            getHealth={(wing) => getWingHealth(wing, complaints)}
+          />
         ) : (
-          /* 2D Fallback Map */
-          <div className="w-full h-full p-6 flex flex-col justify-center">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-2xl mx-auto w-full">
-              {wings.map((w) => {
+          <div className="w-full p-5 pb-12">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 max-w-3xl mx-auto w-full">
+              {WINGS.map((w) => {
                 const health = getWingHealth(w, complaints);
                 const isSelected = selectedWing === w;
                 return (
                   <button
                     key={w}
+                    type="button"
+                    aria-pressed={isSelected}
                     onClick={() => onSelectWing(isSelected ? null : w)}
-                    className={`p-4 rounded-xl border text-center transition-all ${
+                    className={`min-h-[108px] p-4 rounded-xl border text-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                       isSelected
-                        ? 'bg-cyan-500/20 border-cyan-400 ring-2 ring-cyan-500/50'
+                        ? 'bg-cyan-500/20 border-cyan-400 ring-1 ring-cyan-400/50'
                         : 'bg-white/5 border-white/10 hover:bg-white/10'
                     }`}
                   >
                     <div
-                      className="w-4 h-4 rounded-full mx-auto mb-2"
-                      style={{ backgroundColor: health.color, boxShadow: `0 0 10px ${health.color}` }}
+                      className="w-3.5 h-3.5 rounded-full mx-auto mb-2"
+                      style={{ backgroundColor: health.color }}
+                      aria-hidden="true"
                     />
-                    <span className="font-bold text-slate-100 text-sm block">Tower Wing {w}</span>
-                    <span className="text-[11px] text-slate-400 mt-1 block">
-                      {health.count} Active Issues
+                    <span className="font-bold text-slate-100 text-base block">Wing {w}</span>
+                    <span className="text-sm text-slate-300 mt-0.5 block">
+                      {health.count} {health.count === 1 ? 'issue' : 'issues'}
                     </span>
                     <span
-                      className="text-[10px] font-semibold uppercase tracking-wider block mt-1"
+                      className="text-xs font-semibold uppercase tracking-wide block mt-1"
                       style={{ color: health.color }}
                     >
                       {health.statusText}
@@ -303,26 +200,26 @@ export default function SocietyMap({
         )}
 
         {/* Legend strip overlay */}
-        <div className="absolute bottom-2 left-2 right-2 px-3 py-1.5 rounded-lg bg-black/60 backdrop-blur-md border border-white/10 flex items-center justify-between text-[11px] text-slate-400">
-          <div className="flex items-center gap-4">
+        <div className="absolute bottom-0 left-0 right-0 px-3 py-2 bg-black/60 backdrop-blur-md border-t border-white/10 flex items-center justify-between text-xs text-slate-300">
+          <div className="flex flex-wrap items-center gap-4">
             <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-red-500 shadow-[0_0_6px_#ef4444]" />
-              <span>Critical Alert</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500" aria-hidden="true" />
+              <span>Critical</span>
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-orange-500 shadow-[0_0_6px_#f97316]" />
+              <span className="w-2.5 h-2.5 rounded-full bg-orange-500" aria-hidden="true" />
               <span>High</span>
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_#22c55e]" />
-              <span>Normal</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              <span>All clear</span>
             </span>
           </div>
-          <span className="hidden sm:inline text-slate-500 text-[10px]">
-            Hover & Click to filter
-          </span>
+          {prefer2D && (
+            <span className="text-xs text-slate-400">2D mode (mobile / reduced motion)</span>
+          )}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

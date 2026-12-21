@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { IComplaint, ComplaintStatus } from '@/types';
+import { IComplaint } from '@/types';
 import {
-  formatDate,
   getSlaCountdown,
   getStatusBadgeStyle,
   getUrgencyBadgeStyle,
@@ -11,12 +10,10 @@ import {
 } from '@/lib/utils';
 import {
   Search,
-  Filter,
   Download,
   CheckCircle2,
   CopyCheck,
   Flame,
-  ArrowUpDown,
   Building,
 } from 'lucide-react';
 
@@ -82,22 +79,24 @@ export default function PriorityQueueTable({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         {/* Search */}
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" aria-hidden="true" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search complaints, flat numbers, or keywords"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search complaints, flat numbers, keywords..."
-            className="w-full pl-10 pr-4 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+            className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
           />
         </div>
 
         {/* Filter Dropdowns */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <select
+            aria-label="Filter by category"
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 focus:outline-none"
+            className="min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-400"
           >
             <option value="all">All Categories</option>
             <option value="water">Water</option>
@@ -187,23 +186,25 @@ export default function PriorityQueueTable({
       {/* Table */}
       <div className="overflow-x-auto">
         <table className="w-full text-xs text-left">
-          <thead className="text-slate-400 border-b border-white/10 uppercase tracking-wider text-[10px]">
+          <caption className="sr-only">Active complaints priority queue</caption>
+          <thead className="text-slate-300 border-b border-white/10 uppercase tracking-wider text-[11px]">
             <tr>
-              <th className="py-2 px-2 w-8">
+              <th scope="col" className="py-2 px-2 w-8">
                 <input
                   type="checkbox"
+                  aria-label="Select all visible complaints"
                   checked={selectedIds.length > 0 && selectedIds.length === filtered.length}
                   onChange={toggleSelectAll}
                   className="rounded bg-black/40 border-white/20 text-cyan-500 focus:ring-0"
                 />
               </th>
-              <th className="py-2.5 px-3">Urgency & Score</th>
-              <th className="py-2.5 px-3">Complaint ID</th>
-              <th className="py-2.5 px-3">Summary & Issue</th>
-              <th className="py-2.5 px-3">Flat & Wing</th>
-              <th className="py-2.5 px-3">Age & SLA</th>
-              <th className="py-2.5 px-3">Status</th>
-              <th className="py-2.5 px-3">Assigned To</th>
+              <th scope="col" className="py-2.5 px-3">Urgency &amp; Score</th>
+              <th scope="col" className="py-2.5 px-3">Complaint ID</th>
+              <th scope="col" className="py-2.5 px-3">Summary &amp; Issue</th>
+              <th scope="col" className="py-2.5 px-3">Flat &amp; Wing</th>
+              <th scope="col" className="py-2.5 px-3">Age &amp; SLA</th>
+              <th scope="col" className="py-2.5 px-3">Status</th>
+              <th scope="col" className="py-2.5 px-3">Assigned To</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/5">
@@ -222,12 +223,20 @@ export default function PriorityQueueTable({
                 return (
                   <tr
                     key={c.complaintId}
+                    tabIndex={0}
                     onClick={() => onSelectComplaint(c)}
-                    className="hover:bg-white/[0.03] transition-colors cursor-pointer group"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectComplaint(c);
+                      }
+                    }}
+                    className="hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 transition-colors cursor-pointer group"
                   >
                     <td className="py-3 px-2" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
+                        aria-label={`Select complaint ${c.complaintId}`}
                         checked={selectedIds.includes(c.complaintId)}
                         onChange={() => toggleSelect(c.complaintId)}
                         className="rounded bg-black/40 border-white/20 text-cyan-500 focus:ring-0"

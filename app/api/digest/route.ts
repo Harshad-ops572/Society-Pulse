@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getLatestDigest, saveDigest } from '@/lib/dataStore';
 import { getActiveComplaints, ACTIVE_STATUSES } from '@/lib/data/complaints';
 import { generateDailyDigest } from '@/lib/ai';
+import { runSlaEscalation } from '@/lib/escalation';
 import ComplaintModel from '@/models/Complaint';
 import { connectDB } from '@/lib/db';
 
@@ -11,6 +12,14 @@ export const revalidate = 0;
 export async function GET() {
   try {
     await connectDB();
+
+    // Lazy, throttled SLA escalation (runs at most once per 30 minutes per instance)
+    try {
+      await runSlaEscalation({ force: false });
+    } catch (escErr) {
+      console.error('Lazy SLA escalation skipped due to error:', escErr);
+    }
+
     const today = new Date().toISOString().split('T')[0];
     let digest = await getLatestDigest(today);
 

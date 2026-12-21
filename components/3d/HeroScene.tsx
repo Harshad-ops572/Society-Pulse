@@ -5,6 +5,12 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { Float, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 
+// Deterministic pseudo-random helper (pure across renders)
+function seededUnit(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
 // Low-poly Building Tower with glowing windows
 function Tower({
   position,
@@ -12,7 +18,6 @@ function Tower({
   width,
   depth,
   glowColor = '#06b6d4',
-  wingLabel,
 }: {
   position: [number, number, number];
   height: number;
@@ -27,16 +32,17 @@ function Tower({
     const arr = [];
     for (let f = 0; f < floors; f++) {
       for (let side = 0; side < 2; side++) {
+        const seed = (position[0] + 10) * 31 + (position[2] + 10) * 17 + f * 7 + side;
         arr.push({
           y: -height / 2 + 0.5 + f * 0.75,
           x: side === 0 ? -width / 2 + 0.35 : width / 2 - 0.35,
           z: depth / 2 + 0.02,
-          isLit: Math.random() > 0.35,
+          isLit: seededUnit(seed) > 0.35,
         });
       }
     }
     return arr;
-  }, [floors, height, width, depth]);
+  }, [floors, height, width, depth, position]);
 
   return (
     <group position={position}>
@@ -130,9 +136,9 @@ function ZeroGParticles({ count = 60 }: { count?: number }) {
   const points = useMemo(() => {
     const coords = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      coords[i * 3] = (Math.random() - 0.5) * 20;
-      coords[i * 3 + 1] = Math.random() * 12;
-      coords[i * 3 + 2] = (Math.random() - 0.5) * 20;
+      coords[i * 3] = (seededUnit(i * 3 + 1) - 0.5) * 20;
+      coords[i * 3 + 1] = seededUnit(i * 3 + 2) * 12;
+      coords[i * 3 + 2] = (seededUnit(i * 3 + 3) - 0.5) * 20;
     }
     return coords;
   }, [count]);

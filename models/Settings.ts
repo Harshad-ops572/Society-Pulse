@@ -30,9 +30,9 @@ const SettingsSchema = new Schema<SettingsDocument>(
         },
       ],
       default: [
-        { name: 'Security Main Gate', role: 'Security Desk', phone: '+91 00000 00000' },
-        { name: 'Lift AMC Supervisor', role: 'Emergency Escalation', phone: '+91 00000 00000' },
-        { name: 'Electrician Desk', role: 'Electrical Services', phone: '+91 00000 00000' },
+        { name: 'Security Main Gate', role: 'Security Desk', phone: '' },
+        { name: 'Lift AMC Supervisor', role: 'Emergency Escalation', phone: '' },
+        { name: 'Electrician Desk', role: 'Electrical Services', phone: '' },
       ],
     },
     resolvedArchiveDays: { type: Number, default: 30 },

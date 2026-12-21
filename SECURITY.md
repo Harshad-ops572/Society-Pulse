@@ -22,6 +22,9 @@ SocietyPulse is engineered with enterprise defense-in-depth principles to protec
 ### 2. Edge Middleware & Security Headers
 All inbound requests pass through `middleware.ts`:
 - Route protection for `/dashboard/*`, `/admin/*`, `/api/admin/*`, and `/api/import/*`.
+- Note: Edge middleware decodes the JWT payload for fast page redirects; **all API route handlers perform full HMAC signature verification** via `jwt.verify` (`getSessionFromRequest` / `requireRole`).
+- Auth cookies are set with `httpOnly: true`, `sameSite: 'lax'`, `path: '/'`, and `secure: true` in production (`NODE_ENV === 'production'`).
+- Set a strong random `NEXTAUTH_SECRET` in production; never rely on the local development fallback string.
 - **Content-Security-Policy**: `frame-ancestors 'none';` (clickjacking defense).
 - **Strict-Transport-Security**: `max-age=31536000; includeSubDomains` (enforced HTTPS).
 - **X-Content-Type-Options**: `nosniff` (MIME-sniffing prevention).
@@ -46,14 +49,18 @@ All inbound requests pass through `middleware.ts`:
 - Stack traces, raw database error objects, and API keys are caught and logged server-side only; never leaked to the client.
 
 ### 6. Rate Limiting & Denial of Service (DoS) Defense
-- IP-based rate limiting on all public endpoints:
+- All public endpoints share `lib/rateLimit.ts`:
+  - `/api/public/chat-triage`: 3 req/min.
   - `/api/public/triage-demo`: 5 req/min.
   - `/api/complaints` (Submission): 15 req/10 min with honeypot spam traps and idempotency key deduplication.
-  - `/api/track`: 30 req/min.
+  - `/api/complaints` (`GET` list): requires authentication; demo role sees masked phone numbers.
+  - `/api/settings` (`GET` users list): restricted to `admin` role.
+  - `/api/track`: 30 req/min (strips phone numbers and internal notes).
   - `/api/auth/login`: 10 req/min.
-  - `/api/auth/demo-login`: 15 req/min.
+  - `/api/auth/demo-login`: 15 req/min (server-guarded by `DEMO_MODE === 'true'`).
+- **Serverless note:** The default in-memory limiter is per-instance and is **not** durable across Vercel Lambda instances. For distributed enforcement in production, set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` to activate `checkRateLimitDurable()` (or place rate limiting at your CDN/WAF edge).
 
 ### 7. Media & Attachment Security
-- Uploaded images are validated via file magic bytes to prevent executable polyglots.
+- Uploaded images are validated via file magic bytes (JPEG, PNG, WebP) to prevent executable polyglots.
 - Server-side size limit of 1 MB enforced.
-- Files stored as raw binary buffers in an isolated MongoDB `Attachment` collection, served through access-controlled endpoints with proper `Content-Type` headers and EXIF metadata stripped.
+- Files are stored in MongoDB `Attachment` collection and served with proper `Content-Type` headers. Note: browser-side canvas compression strips EXIF metadata for photos submitted through `/report`, while direct server API uploads are currently validated by magic bytes and size only.

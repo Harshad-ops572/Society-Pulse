@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllComplaints, saveDigest } from '@/lib/dataStore';
 import { generateDailyDigest } from '@/lib/ai';
+import { runSlaEscalation } from '@/lib/escalation';
 
 export async function GET(req: NextRequest) {
   return handleDigestCron(req);
@@ -22,6 +23,9 @@ async function handleDigestCron(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized cron invocation' }, { status: 401 });
     }
 
+    // Run SLA escalation before compiling the daily digest (compatible with Vercel Hobby daily cron limit)
+    const escalationResult = await runSlaEscalation({ force: true });
+
     const complaints = await getAllComplaints({ status: 'all' });
     const openComplaints = complaints.filter(
       (c) => c.status !== 'resolved' && c.status !== 'rejected'
@@ -39,6 +43,7 @@ async function handleDigestCron(req: NextRequest) {
     return NextResponse.json({
       success: true,
       message: 'Daily 8 AM IST Digest generated successfully',
+      escalatedCount: escalationResult.escalatedCount,
       digest: saved,
     });
   } catch (err) {

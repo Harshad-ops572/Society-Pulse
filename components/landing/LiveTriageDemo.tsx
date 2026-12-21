@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useLanguage } from '@/components/LanguageContext';
 import {
   Sparkles,
   Zap,
@@ -10,7 +11,6 @@ import {
   ShieldAlert,
   AlertTriangle,
   UserCheck,
-  CheckCircle2,
   Droplets,
   Layers,
   Car,
@@ -62,12 +62,16 @@ interface TriageDemoData {
   urgencyScore: number;
   urgencyReason: string;
   isSafetyRisk: boolean;
+  confidence?: number;
+  aiSource?: 'gemini' | 'heuristic';
+  scoreFactors?: string[];
   suggestedAssigneeRole: string;
   suggestedAction: string;
   isSample?: boolean;
 }
 
 export default function LiveTriageDemo() {
+  const { language } = useLanguage();
   const [inputText, setInputText] = useState('lift band hai, koi andar fasa hua hai, B wing');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,35 +120,41 @@ export default function LiveTriageDemo() {
   const CategoryIcon = result?.category ? CATEGORY_ICONS[result.category] || Wrench : Wrench;
 
   return (
-    <div className="w-full max-w-4xl mx-auto my-10 px-4 sm:px-6">
-      <div className="glass-panel rounded-3xl p-6 sm:p-8 border border-white/10 shadow-2xl relative overflow-hidden backdrop-blur-xl bg-[#0e1628]/80">
-        {/* Glow corner */}
-        <div className="absolute top-0 right-0 w-64 h-64 bg-cyan-500/10 rounded-full blur-[80px] pointer-events-none" />
+    <section id="try-triage" className="w-full max-w-5xl mx-auto py-16 px-4 sm:px-6 scroll-mt-20">
+      <div className="glass-panel rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden">
+        {/* Subtle corner tint */}
+        <div className="absolute top-0 right-0 w-56 h-56 bg-cyan-500/8 rounded-full blur-[80px] pointer-events-none" />
 
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold uppercase tracking-wider">
               <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Interactive AI Triage Sandbox</span>
+              <span>{language === 'hi' ? 'लाइव ट्राइएज सैंडबॉक्स' : 'Live Triage Sandbox'}</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black text-slate-100 tracking-tight">
-              Test Live Autonomous Complaint Triage
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-100 tracking-tight">
+              {language === 'hi'
+                ? 'किसी भी शिकायत पर ट्राइएज आज़माएँ'
+                : 'Try complaint triage on any message'}
             </h2>
-            <p className="text-xs text-slate-400">
-              Type or pick any messy Hindi / Hinglish message. Zero database writes, instant AI analysis.
+            <p className="text-base text-slate-300">
+              {language === 'hi'
+                ? 'हिंदी, हिंग्लिश या अंग्रेजी संदेश चुनें या लिखें। केवल सैंडबॉक्स — डेटाबेस में कुछ सेव नहीं होता।'
+                : 'Type or pick any Hindi, Hinglish, or English message. Sandbox only — nothing is saved to the database.'}
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] text-slate-400 self-start sm:self-auto font-mono">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 self-start sm:self-auto font-mono">
             <Activity className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Strict 5 req/min rate limit</span>
+            <span>5 req/min limit</span>
           </div>
         </div>
 
         {/* Sample chips */}
         <div className="mb-4">
-          <p className="text-xs font-semibold text-slate-400 mb-2">Try a realistic sample:</p>
+          <p className="text-sm font-semibold text-slate-300 mb-2">
+            {language === 'hi' ? 'एक उदाहरण चुनें:' : 'Try a realistic sample:'}
+          </p>
           <div className="flex flex-wrap gap-2">
             {SAMPLE_CHIPS.map((chip, idx) => (
               <button
@@ -154,11 +164,10 @@ export default function LiveTriageDemo() {
                   setInputText(chip.text);
                   handleTriage(chip.text);
                 }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all text-left ${
-                  inputText === chip.text
-                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 ring-1 ring-cyan-500/50'
-                    : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
-                }`}
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-sm font-medium border transition-all text-left cursor-pointer ${inputText === chip.text
+                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                  : 'bg-white/5 text-slate-200 border-white/10 hover:bg-white/10'
+                  }`}
               >
                 {chip.label}
               </button>
@@ -174,41 +183,44 @@ export default function LiveTriageDemo() {
               value={inputText}
               maxLength={300}
               onChange={(e) => setInputText(e.target.value)}
+              aria-label={language === 'hi' ? 'शिकायत संदेश लिखें' : 'Enter a sample complaint message'}
               placeholder="e.g. lift band hai, koi andar fasa hua hai, B wing... / Type any issue in English, Hindi, or Hinglish"
-              className="w-full px-4 py-3 rounded-2xl bg-black/40 border border-white/15 text-slate-100 placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/50 resize-none transition-all"
+              className="w-full px-4 py-3 rounded-2xl bg-black/40 border border-white/15 text-slate-100 placeholder:text-slate-400 text-base focus:outline-none focus:ring-2 focus:ring-cyan-500/50 resize-none transition-all"
             />
-            <div className="absolute right-3 bottom-3 text-[11px] text-slate-500 font-mono">
+            <div className="absolute right-3 bottom-3 text-xs text-slate-400 font-mono">
               {inputText.length}/300
             </div>
           </div>
 
           {error && (
-            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-sm flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-            <p className="text-[11px] text-slate-400">
-              ⚡ Powered by Google Gemini 2.5 Flash + Heuristic Guardrails.
+            <p className="text-sm text-slate-300">
+              {language === 'hi'
+                ? 'Gemini AI + नियम-आधारित बैकअप प्रणाली द्वारा संचालित।'
+                : 'Uses Gemini AI with a rule-based fallback when AI is unavailable.'}
             </p>
 
             <button
               type="button"
               onClick={() => handleTriage()}
               disabled={loading || !inputText.trim()}
-              className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-violet-600 hover:opacity-95 disabled:opacity-50 text-white font-bold text-xs shadow-lg shadow-cyan-500/20 transition-all flex items-center justify-center gap-2"
+              className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-violet-600 hover:opacity-95 disabled:opacity-50 text-white font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               {loading ? (
                 <>
-                  <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>AI Triaging...</span>
+                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <span>{language === 'hi' ? 'विश्लेषण हो रहा है...' : 'Triaging...'}</span>
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Triage it Now</span>
+                  <Sparkles className="w-4 h-4" />
+                  <span>{language === 'hi' ? 'अभी जांचें' : 'Triage this message'}</span>
                 </>
               )}
             </button>
@@ -228,9 +240,9 @@ export default function LiveTriageDemo() {
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-slate-300">Triage Intelligence Result</span>
-                  {result.isSample && (
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                      Sample result (Mock Fallback)
+                  {(result.isSample || result.aiSource === 'heuristic') && (
+                    <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                      Rule-based triage, AI unavailable
                     </span>
                   )}
                 </div>
@@ -242,7 +254,7 @@ export default function LiveTriageDemo() {
                   </span>
 
                   {result.isSafetyRisk && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-red-500/20 border border-red-500/30 text-[11px] font-bold text-red-300 animate-pulse">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-red-500/20 border border-red-500/40 text-xs font-bold text-red-300">
                       <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
                       <span>Safety Hazard Flagged</span>
                     </span>
@@ -295,15 +307,14 @@ export default function LiveTriageDemo() {
                   {/* Gauge bar */}
                   <div className="w-full bg-white/10 h-1.5 rounded-full overflow-hidden mt-2">
                     <div
-                      className={`h-full rounded-full transition-all duration-700 ${
-                        result.urgencyScore > 80
-                          ? 'bg-red-500'
-                          : result.urgencyScore > 60
+                      className={`h-full rounded-full transition-all duration-700 ${result.urgencyScore > 80
+                        ? 'bg-red-500'
+                        : result.urgencyScore > 60
                           ? 'bg-orange-500'
                           : result.urgencyScore > 35
-                          ? 'bg-yellow-400'
-                          : 'bg-emerald-400'
-                      }`}
+                            ? 'bg-yellow-400'
+                            : 'bg-emerald-400'
+                        }`}
                       style={{ width: `${result.urgencyScore}%` }}
                     />
                   </div>
@@ -337,7 +348,7 @@ export default function LiveTriageDemo() {
                 <div>
                   <span className="text-slate-400 font-semibold">Standardized English Translation:</span>
                   <p className="text-slate-200 italic mt-0.5 bg-black/20 p-2 rounded-lg border border-white/5 font-mono">
-                    "{result.translatedText}"
+                    &ldquo;{result.translatedText}&rdquo;
                   </p>
                 </div>
 
@@ -359,16 +370,16 @@ export default function LiveTriageDemo() {
                 </span>
                 <Link
                   href={`/report?text=${encodeURIComponent(inputText)}`}
-                  className="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 font-bold text-xs flex items-center gap-1.5 transition-all"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 font-bold text-sm flex items-center gap-1.5 transition-all"
                 >
-                  <span>Report a real issue with this description</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>{language === 'hi' ? 'इस विवरण से शिकायत दर्ज करें' : 'Report a real issue with this description'}</span>
+                  <ArrowRight className="w-4 h-4" />
                 </Link>
               </motion.div>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
-    </div>
+    </section>
   );
 }

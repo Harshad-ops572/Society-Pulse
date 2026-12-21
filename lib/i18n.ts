@@ -14,21 +14,63 @@ export const translations = {
     navAdmin: 'Settings',
 
     // Hero
-    heroTitle: 'Quiet WhatsApp chaos. Resolve society issues 3x faster.',
+    heroTitle: 'Triage and track society issues in one place.',
     heroDescription:
-      'Residents report in English, Hindi, or Hinglish via voice, photo, or text. AI categorises, detects duplicates, and alerts committee volunteers with a 5-minute daily digest.',
-    heroReportCta: 'Report an Issue',
-    heroTrackCta: 'Track a Complaint',
+      'Residents report in English, Hindi, or Hinglish via voice, photo, or text. Automated triage categorises issues, checks for duplicates, and gives committee volunteers a focused daily digest.',
+    heroReportCta: 'Report an issue',
+    heroSecondaryCta: 'See how triage works',
+    heroTrackCta: 'Track a complaint',
     heroDashboardCta: 'Committee Dashboard',
 
     // How it works
     howItWorksTitle: 'How SocietyPulse Works',
-    howStep1Title: '1. Report Any Way',
-    howStep1Desc: 'Speak in Hindi/Hinglish, type, or snap a photo. Takes under 30 seconds.',
-    howStep2Title: '2. Instant AI Triage',
-    howStep2Desc: 'Gemini AI classifies urgency, identifies duplicates, and flags safety risks instantly.',
-    howStep3Title: '3. Fast Resolution',
-    howStep3Desc: 'Volunteers act via a prioritized 5-minute digest, and residents get live status updates.',
+    howItWorksSubtitle: 'Three straightforward steps from complaint to resolution.',
+    howStep1Title: '1. Report',
+    howStep1Desc: 'Speak in Hindi/Hinglish, type, or attach a photo. No app download required.',
+    howStep2Title: '2. AI triages',
+    howStep2Desc: 'Automated triage categorises urgency, checks for duplicates, and flags safety keywords. Falls back to rule-based triage if AI is unavailable.',
+    howStep3Title: '3. Committee resolves',
+    howStep3Desc: 'Volunteers review a prioritised daily digest, assign work, and share status updates on your tracking link.',
+
+    // Demo & empty states
+    demoDataBadge: 'Demo data',
+    mixedDemoDataBadge: 'Includes demo data',
+    noOpenIssuesTitle: 'No open issues. All clear',
+    noOpenIssuesDesc: 'There are no unresolved complaints right now.',
+
+    // Privacy & Trust
+    trustBadge: 'Resident Privacy & Control',
+    trustTitle: 'Built for society trust and privacy',
+    trustSubtitle: 'Clear safeguards for resident details and full control for committee volunteers.',
+    trustItem1Title: 'Role-Based Access Control',
+    trustItem1Desc: 'Admins, committee members, and demo evaluators have separate permissions. Unauthenticated visitors cannot view resident records.',
+    trustItem2Title: 'Phone Numbers Masked',
+    trustItem2Desc: 'Resident phone numbers are omitted from public feeds and masked in demo evaluator mode.',
+    trustItem3Title: 'One-Click Human Override',
+    trustItem3Desc: 'Every AI decision can be overridden in one click. Committee volunteers always make the final call.',
+    trustItem4Title: 'Rule-Based Fallback',
+    trustItem4Desc: 'When the external AI service is unavailable, a built-in rule engine still records and classifies complaints.',
+
+    // Final CTA (Resident)
+    finalCtaTitle: 'Have an issue in your building or wing?',
+    finalCtaDesc: 'Submit a report in English, Hindi, or Hinglish without downloading an app, and track updates using your complaint ID.',
+
+    // Separate Committee section
+    forCommitteesBadge: 'For Committees',
+    forCommitteesTitle: 'Manage your society without digging through group chats',
+    forCommitteesDesc: 'Sign in to review the daily digest, assign technicians, and export records. Evaluators can explore the dashboard with sample data.',
+    tryAsCommittee: 'Try as committee member',
+    enteringDemo: 'Entering Demo...',
+    committeeLoginCta: 'Committee Login',
+
+    // Footer
+    footerTagline: 'Multilingual complaint triage and tracking built for residential housing societies.',
+    footerStatus: 'Triage service active',
+    footerQuickActions: 'Quick Actions',
+    footerHelplineTitle: 'Society Helpline',
+    footerPrivacyTitle: 'Resident Privacy',
+    footerPrivacyDesc: 'Complaints are accessible only to authorised committee members and assigned technicians. Public views show aggregate counts only.',
+    footerBottomNote: 'Built for volunteer managing committees.',
 
     // Categories
     categoriesTitle: 'Common Issue Categories',
@@ -120,21 +162,63 @@ export const translations = {
     navAdmin: 'सेटिंग्स',
 
     // Hero
-    heroTitle: 'व्हाट्सएप का झंझट खत्म। 3 गुना तेजी से सोसायटी की समस्याएं सुलझाएं।',
+    heroTitle: 'सोसायटी की शिकायतें एक जगह दर्ज और ट्रैक करें।',
     heroDescription:
-      'निवासी हिंदी, हिंग्लिश या अंग्रेजी में बोलकर, फोटो खींचकर या लिखकर रिपोर्ट करें। एआई तुरंत डुप्लीकेट पहचानता है और कमेटी को 5 मिनट की दैनिक सारांश देता है।',
+      'निवासी अंग्रेजी, हिंदी या हिंग्लिश में बोलकर, फोटो या लिखकर शिकायत दर्ज करें। स्वचालित ट्राइएज श्रेणी तय करता है, डुप्लीकेट जांचता है और कमेटी को दैनिक सारांश देता है।',
     heroReportCta: 'शिकायत दर्ज करें',
+    heroSecondaryCta: 'देखें ट्राइएज कैसे काम करता है',
     heroTrackCta: 'शिकायत ट्रैक करें',
     heroDashboardCta: 'कमेटी डैशबोर्ड',
 
     // How it works
     howItWorksTitle: 'सोसाइटी पल्स कैसे काम करता है',
-    howStep1Title: '1. किसी भी तरह रिपोर्ट करें',
-    howStep1Desc: 'हिंदी/हिंग्लिश में बोलें, टाइप करें या फोटो खींचें। 30 सेकंड से भी कम समय लगता है।',
-    howStep2Title: '2. तुरंत एआई विश्लेषण',
-    howStep2Desc: 'जेमिनी एआई प्राथमिकता तय करता है, डुप्लीकेट पकड़ता है और सुरक्षा जोखिमों को चिह्नित करता है।',
-    howStep3Title: '3. त्वरित समाधान',
-    howStep3Desc: 'कमेटी सदस्य 5 मिनट के दैनिक डाइजेस्ट से काम करते हैं, और निवासियों को लाइव अपडेट मिलते हैं।',
+    howItWorksSubtitle: 'शिकायत दर्ज करने से समाधान तक तीन सरल चरण।',
+    howStep1Title: '1. रिपोर्ट करें',
+    howStep1Desc: 'हिंदी/हिंग्लिश में बोलें, टाइप करें या फोटो जोड़ें। कोई ऐप डाउनलोड नहीं चाहिए।',
+    howStep2Title: '2. एआई ट्राइएज',
+    howStep2Desc: 'स्वचालित ट्राइएज प्राथमिकता तय करता है, डुप्लीकेट जांचता है और सुरक्षा शब्द पकड़ता है। एआई अनुपलब्ध होने पर नियम-आधारित प्रणाली काम करती है।',
+    howStep3Title: '3. कमेटी समाधान करती है',
+    howStep3Desc: 'कमेटी सदस्य दैनिक सारांश से काम बांटते हैं और आपको ट्रैकिंग लिंक पर अपडेट मिलता है।',
+
+    // Demo & empty states
+    demoDataBadge: 'डेमो डेटा',
+    mixedDemoDataBadge: 'डेमो डेटा शामिल है',
+    noOpenIssuesTitle: 'कोई खुली शिकायत नहीं। सब ठीक है',
+    noOpenIssuesDesc: 'इस समय कोई लंबित शिकायत नहीं है।',
+
+    // Privacy & Trust
+    trustBadge: 'निवासी गोपनीयता और नियंत्रण',
+    trustTitle: 'सोसायटी के भरोसे और गोपनीयता के लिए निर्मित',
+    trustSubtitle: 'निवासी विवरणों की सुरक्षा और कमेटी सदस्यों के लिए पूरा नियंत्रण।',
+    trustItem1Title: 'भूमिका-आधारित पहुँच नियंत्रण',
+    trustItem1Desc: 'एडमिन, कमेटी सदस्य और डेमो समीक्षक के अलग-अलग अधिकार हैं। बिना लॉगिन के निजी विवरण नहीं दिखते।',
+    trustItem2Title: 'फ़ोन नंबर छिपे रहते हैं',
+    trustItem2Desc: 'निवासियों के फ़ोन नंबर सार्वजनिक पृष्ठों पर नहीं दिखाए जाते और डेमो मोड में मास्क रहते हैं।',
+    trustItem3Title: 'एक क्लिक में मानव संशोधन',
+    trustItem3Desc: 'एआई के हर निर्णय को एक क्लिक में बदला जा सकता है। अंतिम निर्णय हमेशा कमेटी का होता है।',
+    trustItem4Title: 'नियम-आधारित बैकअप',
+    trustItem4Desc: 'बाहरी एआई सेवा अनुपलब्ध होने पर भी अंतर्निहित नियम प्रणाली शिकायतें दर्ज और वर्गीकृत करती है।',
+
+    // Final CTA (Resident)
+    finalCtaTitle: 'क्या आपकी बिल्डिंग या विंग में कोई समस्या है?',
+    finalCtaDesc: 'बिना ऐप डाउनलोड किए अंग्रेजी, हिंदी या हिंग्लिश में शिकायत दर्ज करें और अपनी आईडी से अपडेट ट्रैक करें।',
+
+    // Separate Committee section
+    forCommitteesBadge: 'कमेटी सदस्यों के लिए',
+    forCommitteesTitle: 'व्हाट्सएप ग्रुप स्क्रॉल किए बिना सोसायटी संभालें',
+    forCommitteesDesc: 'दैनिक सारांश देखने, तकनीशियन नियुक्त करने और रिपोर्ट निकालने के लिए लॉगिन करें। समीक्षक डेमो डेटा के साथ डैशबोर्ड देख सकते हैं।',
+    tryAsCommittee: 'कमेटी सदस्य के रूप में देखें',
+    enteringDemo: 'डेमो खुल रहा है...',
+    committeeLoginCta: 'कमेटी लॉगिन',
+
+    // Footer
+    footerTagline: 'हाउसिंग सोसायटी के लिए बहुभाषी शिकायत ट्राइएज और ट्रैकिंग प्लेटफॉर्म।',
+    footerStatus: 'ट्राइएज सेवा सक्रिय है',
+    footerQuickActions: 'त्वरित लिंक',
+    footerHelplineTitle: 'सोसायटी हेल्पलाइन',
+    footerPrivacyTitle: 'निवासी गोपनीयता',
+    footerPrivacyDesc: 'शिकायतें केवल अधिकृत कमेटी सदस्यों और नियुक्त तकनीशियनों को ही दिखती हैं। सार्वजनिक रूप से केवल कुल आंकड़े दिखते हैं।',
+    footerBottomNote: 'स्वयंसेवी प्रबंध समितियों के लिए निर्मित।',
 
     // Categories
     categoriesTitle: 'समस्या श्रेणियां',

@@ -19,14 +19,39 @@ const notoSansDevanagari = Noto_Sans_Devanagari({
   display: 'swap',
 });
 
+const siteUrl =
+  process.env.NEXTAUTH_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : 'https://society-pulse-s1pi.vercel.app');
+
 export const metadata: Metadata = {
-  title: 'SocietyPulse — AI Complaint Triage for Housing Societies',
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: 'SocietyPulse — Complaint Triage for Housing Societies',
+    template: '%s | SocietyPulse',
+  },
   description:
-    'Turn WhatsApp complaint chaos into structured resolution in minutes. Multilingual reporting (English, Hindi, Hinglish), voice recording, 3D society digital twin, and AI triage for housing society committees.',
+    'Turn messy housing-society WhatsApp complaints in English, Hindi, and Hinglish into a prioritised daily digest for your committee.',
   manifest: '/manifest.json',
   icons: {
     icon: '/icon.svg',
     apple: '/icon.svg',
+  },
+  openGraph: {
+    type: 'website',
+    siteName: 'SocietyPulse',
+    title: 'SocietyPulse — Complaint Triage for Housing Societies',
+    description:
+      'Report society issues in English, Hindi, or Hinglish. Automated triage groups duplicates and prepares a prioritised daily digest for your committee.',
+    url: '/',
+    locale: 'en_IN',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'SocietyPulse — Complaint Triage for Housing Societies',
+    description:
+      'Report society issues in English, Hindi, or Hinglish. Automated triage groups duplicates and prepares a prioritised daily digest for your committee.',
   },
 };
 

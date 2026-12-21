@@ -1,26 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { triageComplaint, heuristicTriage } from '@/lib/ai';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
-
-// In-memory sliding-window IP rate limiter: 5 requests per 60s
-const ipRateLimitMap = new Map<string, number[]>();
-
-function checkRateLimit(ip: string): boolean {
-  const now = Date.now();
-  const windowMs = 60 * 1000;
-  const maxRequests = 5;
-
-  const timestamps = (ipRateLimitMap.get(ip) || []).filter((t) => now - t < windowMs);
-  if (timestamps.length >= maxRequests) {
-    return false;
-  }
-
-  timestamps.push(now);
-  ipRateLimitMap.set(ip, timestamps);
-  return true;
-}
 
 // Zod schema enforcing 300 character cap
 const triageDemoSchema = z.object({
@@ -42,10 +25,10 @@ function sanitizeUntrustedInput(raw: string): string {
 export async function POST(req: NextRequest) {
   try {
     // 1. IP identification & Rate Limiting
-    const forwardedFor = req.headers.get('x-forwarded-for');
-    const ip = forwardedFor ? forwardedFor.split(',')[0].trim() : '127.0.0.1';
+    const ip = getClientIp(req);
+    const rl = checkRateLimit('triage_demo', ip, 5, 60 * 1000);
 
-    if (!checkRateLimit(ip)) {
+    if (!rl.allowed) {
       return NextResponse.json(
         {
           error: 'Rate limit exceeded: Maximum 5 triage demonstrations per minute. Please try again in 60 seconds.',
@@ -99,6 +82,9 @@ export async function POST(req: NextRequest) {
         urgencyScore: triageResult.urgencyScore,
         urgencyReason: triageResult.urgencyReason,
         isSafetyRisk: triageResult.isSafetyRisk,
+        confidence: triageResult.confidence,
+        aiSource: triageResult.aiSource || (isSample ? 'heuristic' : 'gemini'),
+        scoreFactors: triageResult.scoreFactors || [],
         suggestedAssigneeRole: triageResult.suggestedAssigneeRole,
         suggestedAction: triageResult.suggestedAction,
         isSample,

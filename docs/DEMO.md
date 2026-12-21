@@ -1,6 +1,7 @@
 # SocietyPulse — 60-Second Judge Demo Guide
 
-> **Core Pitch:** *"100 flats, 5 minutes a day, zero buried emergencies."*
+> **Core Pitch:** *"100 flats, one daily digest, fewer buried emergencies."*
+> **Live Demo:** [https://society-pulse-s1pi.vercel.app/](https://society-pulse-s1pi.vercel.app/)
 
 ---
 
@@ -11,7 +12,7 @@
 - Show the messy WhatsApp group screenshot/mock:
   - 12 mixed messages in English and Hinglish.
   - A critical elevator emergency (*"Bachha lift me fasa hai Tower B"*) is completely buried under noise like parking squabbles and festive wishes.
-- Click **"Clean It Up"** to watch the messages transform instantaneously into prioritized, categorized, actionable cards.
+- Click **"Triage this chat with AI"** to watch the messages sort into prioritized, categorized, actionable cards.
 
 ### Step 2: Live AI Triage Sandbox (15 seconds) — Zero-Login Interactive Demo
 - Scroll to the **Live AI Triage Sandbox** on the homepage.
@@ -25,12 +26,12 @@
 
 ### Step 3: Committee Command Center (20 seconds) — 1-Click Judge Access
 - Click **"Try as committee member"** on the hero or login page.
-  - Instant session authentication without credentials (`DEMO_MODE=true`).
+  - Session authentication via `DEMO_MODE=true` without credentials.
   - Guided 5-step tour highlights key committee workflows.
-  - **Resident Privacy Guarantee:** Resident phone numbers are strictly masked (`••••••1234`) for the demo evaluator role.
+  - **Resident Privacy Guarantee:** Resident phone numbers are masked (`••••••1234`) for the demo evaluator role.
 - Point out the **Top Metrics Bar**:
-  - **Estimated Committee Time Saved:** Calculated from 1.5 minutes saved per message triage.
-  - **AI Accuracy Tile:** 96%+ triage accuracy with full human override tracking.
+  - **Estimated Committee Time Saved:** Estimated from 1.5 minutes saved per message triaged.
+  - **Human Override Tracking:** Every AI decision can be overridden in one click and recorded.
 - Point out the **Recurring Issues Panel**:
   - Highlights *Tower B Passenger Lift: 4 failures in the last 30 days*.
   - Suggests proactive action: *"Withhold AMC payment until motor replacement certification."*
@@ -45,15 +46,15 @@
   - Status updates feature an 8-second floating **Undo Toast** to prevent accidental misclicks.
 
 ### Step 5: Trust, Security & Resilience (5 seconds)
-- Explain the zero-failure resilience architecture:
+- Explain the fallback architecture:
   - Works with Google Gemini API when configured.
-  - Seamlessly falls back to an offline rule-based NLP Heuristic engine if the API key is missing or quota is exceeded.
-  - Real-time MongoDB persistence with automatic local file fallback.
+  - Falls back to a built-in rule-based heuristic engine if the API key is missing or quota is exceeded.
+  - MongoDB Atlas persistence with local file fallback for development.
 
 ---
 
-## 🎯 Key Metrics & Proof Points
-- **Time to Triage:** Instant (< 1 second) vs. 45+ minutes manually sorting WhatsApp chats.
-- **Safety Escalation:** Immediate flagging of life-safety risks (elevators, electrical fires, water contamination).
-- **Audit Compliance:** 1-click CSV export ready for Annual General Meetings (AGM) and auditor scrutiny.
-- **Privacy by Design:** Full role-based access control; guest/demo evaluators cannot access private resident phone numbers.
+## 🎯 Key Proof Points
+- **Time to Triage:** Automated triage typically responds in a few seconds instead of manually sorting WhatsApp chats.
+- **Safety Escalation:** Highlights safety-related complaints (elevators, electrical sparking, gas, water contamination).
+- **Audit Compliance:** 1-click CSV export for committee meetings and AGM records.
+- **Privacy by Design:** Role-based access control; demo evaluators see masked resident phone numbers.

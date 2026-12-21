@@ -18,13 +18,15 @@ if (GEMINI_API_KEY && GEMINI_API_KEY.trim() !== '') {
 }
 
 // 1. Zod Validation
-const triageInputSchema = z.object({
-  text: z
-    .string()
-    .min(5, 'Chat input is too short')
-    .max(3000, 'Input exceeds maximum allowed limit of 3,000 characters'),
-  isSample: z.boolean().optional(),
-});
+const triageInputSchema = z
+  .object({
+    text: z.string().max(3000, 'Input exceeds maximum allowed limit of 3,000 characters').optional(),
+    chatText: z.string().max(3000, 'Input exceeds maximum allowed limit of 3,000 characters').optional(),
+    isSample: z.boolean().optional(),
+  })
+  .refine((data) => (data.text?.trim()?.length ?? 0) >= 5 || (data.chatText?.trim()?.length ?? 0) >= 5, {
+    message: 'Chat input must be at least 5 characters',
+  });
 
 // 2. Phone Number Masking Helper (Privacy protection before sending to AI)
 export function maskPhoneNumbers(raw: string): string {
@@ -102,10 +104,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { text, isSample } = parseResult.data;
+    const { isSample } = parseResult.data;
+    const rawText = (parseResult.data.text || parseResult.data.chatText || '').trim();
 
     // C. Phone Number Masking (Redact PII before AI processing)
-    const maskedText = maskPhoneNumbers(text);
+    const maskedText = maskPhoneNumbers(rawText);
 
     // D. Split/Parse Messages
     let parsedMessages = parseWhatsAppExport(maskedText);
@@ -127,6 +130,7 @@ export async function POST(req: NextRequest) {
     // E. Attempt Gemini AI Parsing with prompt-injection defense
     let tickets: PublicTriageTicket[] = [];
     let usedMockFallback = false;
+    let aiSource: 'gemini' | 'heuristic' = 'heuristic';
 
     if (aiClient) {
       try {
@@ -205,6 +209,7 @@ ${maskedText.slice(0, 3000)}
               suggestedTeam: t.suggestedTeam || 'Committee Desk',
               isSafetyRisk: !!t.isSafetyRisk,
             }));
+            aiSource = 'gemini';
           }
         }
       } catch (aiErr) {
@@ -307,6 +312,7 @@ ${maskedText.slice(0, 3000)}
         duplicatesMerged: Math.max(0, (totalRawMessages || totalTicketsMerged) - tickets.length),
       },
       tickets,
+      aiSource,
       isSampleResult: usedMockFallback,
     });
   } catch (err: unknown) {

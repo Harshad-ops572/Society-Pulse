@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { useLanguage } from '@/components/LanguageContext';
 import { compressImage } from '@/lib/compressImage';
 import { heuristicTriage } from '@/lib/ai';
 import { getUrgencyBadgeStyle } from '@/lib/utils';
+import EmergencyBar from '@/components/report/EmergencyBar';
 import { ComplaintCategory, UrgencyLevel } from '@/types';
 import {
   Mic,
@@ -21,11 +22,48 @@ import {
   Copy,
   Check,
   AlertTriangle,
-  Building,
   Sparkles,
-  ShieldAlert,
   MessageCircle,
+  WifiOff,
+  Keyboard,
 } from 'lucide-react';
+
+interface SpeechRecognitionConstructor {
+  new (): SpeechRecognitionInstance;
+}
+
+interface SpeechWindow extends Window {
+  SpeechRecognition?: SpeechRecognitionConstructor;
+  webkitSpeechRecognition?: SpeechRecognitionConstructor;
+}
+
+interface ReportDraft {
+  text?: string;
+  wing?: string;
+  flatNumber?: string;
+  residentName?: string;
+  phone?: string;
+  commonArea?: string;
+}
+
+function readInitialDraft(): ReportDraft {
+  if (typeof window === 'undefined') return {};
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const prefill = params.get('text');
+    const raw = localStorage.getItem('society_report_draft');
+    const parsed = raw ? (JSON.parse(raw) as ReportDraft) : {};
+    return prefill ? { ...parsed, text: prefill } : parsed;
+  } catch {
+    return {};
+  }
+}
+
+function getSpeechConstructor(): SpeechRecognitionConstructor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as SpeechWindow;
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
 
 interface SpeechRecognitionEvent {
   results: {
@@ -55,51 +93,44 @@ export default function ReportPage() {
 
   // Wizard Step: 1 | 2 | 3 | 4 (success)
   const [step, setStep] = useState<number>(1);
+  const [initialDraft] = useState<ReportDraft>(() => readInitialDraft());
 
-  // Form State
-  const [text, setText] = useState('');
+  // Form State (restored synchronously from URL prefill or saved draft)
+  const [text, setText] = useState(initialDraft.text || '');
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voiceLang, setVoiceLang] = useState<'hi-IN' | 'en-IN'>('hi-IN');
   const [isRecording, setIsRecording] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(true);
+  const [speechSupported] = useState<boolean>(() =>
+    typeof window === 'undefined' ? true : Boolean(getSpeechConstructor())
+  );
+  const [voiceError, setVoiceError] = useState<'permission' | 'no-speech' | 'network' | 'failed' | null>(null);
+  const [draftSaved, setDraftSaved] = useState(false);
 
   // Photo
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string>('');
   const [attachmentId, setAttachmentId] = useState<string>('');
 
   // Location & Resident
-  const [wing, setWing] = useState('A');
-  const [flatNumber, setFlatNumber] = useState('');
-  const [commonArea, setCommonArea] = useState('');
-  const [residentName, setResidentName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [wing, setWing] = useState(initialDraft.wing || 'A');
+  const [flatNumber, setFlatNumber] = useState(initialDraft.flatNumber || '');
+  const [commonArea, setCommonArea] = useState(initialDraft.commonArea || '');
+  const [residentName, setResidentName] = useState(initialDraft.residentName || '');
+  const [phone, setPhone] = useState(initialDraft.phone || '');
   const [honeypot, setHoneypot] = useState('');
 
   // AI Classification override in step 3
-  const [selectedCategory, setSelectedCategory] = useState<ComplaintCategory>('other');
-  const [selectedUrgency, setSelectedUrgency] = useState<UrgencyLevel>('medium');
-  const [aiDetected, setAiDetected] = useState<{
-    category: ComplaintCategory;
-    urgency: UrgencyLevel;
-    urgencyScore: number;
-    isSafetyRisk: boolean;
-    summary: string;
-    translatedText: string;
-    confidence: number;
-    duplicateOfId?: string | null;
-  } | null>(null);
-
-  // AI confidence & mistake confirmation state
-  const [confirmedCategory, setConfirmedCategory] = useState<ComplaintCategory>('other');
+  const [categoryOverride, setCategoryOverride] = useState<ComplaintCategory | null>(null);
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
   const [reportSeparately, setReportSeparately] = useState(false);
-  const [duplicateCandidate, setDuplicateCandidate] = useState<string | null>(null);
 
   // Network & Idempotency Resilience
-  const [isNetworkOffline, setIsNetworkOffline] = useState(false);
+  const [isNetworkOffline, setIsNetworkOffline] = useState<boolean>(() =>
+    typeof window === 'undefined' ? false : !navigator.onLine
+  );
   const [networkError, setNetworkError] = useState(false);
   const [idempotencyKey] = useState<string>(
     () => `draft-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
@@ -108,43 +139,16 @@ export default function ReportPage() {
   // Submission State
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
+  const [submittedEmergency, setSubmittedEmergency] = useState(false);
   const [submissionMessage, setSubmissionMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
-  // 1. Read URL query parameter for prefilled complaint text from demo
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const prefill = params.get('text');
-      if (prefill) {
-        setText(prefill);
-      }
-    }
-  }, []);
-
-  // 2. Draft Autosave: Restore saved draft from localStorage on mount
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const draft = localStorage.getItem('society_report_draft');
-      if (draft) {
-        try {
-          const parsed = JSON.parse(draft);
-          if (parsed.text && !text) setText(parsed.text);
-          if (parsed.wing) setWing(parsed.wing);
-          if (parsed.flatNumber) setFlatNumber(parsed.flatNumber);
-          if (parsed.residentName) setResidentName(parsed.residentName);
-          if (parsed.phone) setPhone(parsed.phone);
-          if (parsed.commonArea) setCommonArea(parsed.commonArea);
-        } catch {}
-      }
-    }
-  }, []);
-
-  // 3. Draft Autosave: Save inputs locally so user never loses their complaint
+  // Save draft in localStorage whenever user edits fields
   useEffect(() => {
     if (typeof window !== 'undefined' && step < 4) {
       if (text.trim() || flatNumber.trim() || residentName.trim()) {
@@ -159,11 +163,13 @@ export default function ReportPage() {
             commonArea,
           })
         );
+        const timer = window.setTimeout(() => setDraftSaved(true), 0);
+        return () => window.clearTimeout(timer);
       }
     }
   }, [text, wing, flatNumber, residentName, phone, commonArea, step]);
 
-  // 4. Online/Offline network monitoring with auto-retry
+  // Online/Offline network monitoring
   useEffect(() => {
     const handleOnline = () => {
       setIsNetworkOffline(false);
@@ -184,42 +190,36 @@ export default function ReportPage() {
     };
   }, [networkError]);
 
-  // Check speech recognition support
-  useEffect(() => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setSpeechSupported(false);
-    }
-  }, []);
-
-  // Compute AI heuristic preview whenever text, wing, flat changes
-  useEffect(() => {
-    if (text.trim().length >= 4) {
-      const triage = heuristicTriage(text, wing, flatNumber, commonArea);
-      setAiDetected({
-        category: triage.category,
-        urgency: triage.urgency,
-        urgencyScore: triage.urgencyScore,
-        isSafetyRisk: triage.isSafetyRisk,
-        summary: triage.summary,
-        translatedText: triage.translatedText,
-        confidence: triage.confidence,
-        duplicateOfId: triage.duplicateOfId,
-      });
-      setSelectedCategory(triage.category);
-      setConfirmedCategory(triage.category);
-      setSelectedUrgency(triage.urgency);
-      setDuplicateCandidate(triage.duplicateOfId || null);
-    }
+  // Compute rule-based preview deterministically (zero setState-in-effect)
+  const aiDetected = useMemo(() => {
+    if (text.trim().length < 4) return null;
+    const triage = heuristicTriage(text, wing, flatNumber, commonArea);
+    return {
+      category: triage.category,
+      urgency: triage.urgency,
+      urgencyScore: triage.urgencyScore,
+      isSafetyRisk: triage.isSafetyRisk,
+      summary: triage.summary,
+      translatedText: triage.translatedText,
+      confidence: triage.confidence,
+      duplicateOfId: triage.duplicateOfId || null,
+    };
   }, [text, wing, flatNumber, commonArea]);
 
-  // Voice recording toggle / hold
+  const selectedCategory: ComplaintCategory = categoryOverride || aiDetected?.category || 'other';
+  const confirmedCategory: ComplaintCategory = selectedCategory;
+  const selectedUrgency: UrgencyLevel = aiDetected?.urgency || 'medium';
+  const duplicateCandidate: string | null = aiDetected?.duplicateOfId || null;
+
+  const setConfirmedCategory = (cat: ComplaintCategory) => setCategoryOverride(cat);
+  const setSelectedCategory = (cat: ComplaintCategory) => setCategoryOverride(cat);
+
+  // Voice recording toggle / hold with explicit permission-denied and error states
   const startRecording = () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const SpeechRecognitionClass = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    setVoiceError(null);
+    const SpeechRecognitionClass = getSpeechConstructor();
     if (!SpeechRecognitionClass) {
-      alert(t.speechNotSupported);
+      setErrorMessage(t.speechNotSupported);
       return;
     }
 
@@ -231,6 +231,7 @@ export default function ReportPage() {
 
       recognition.onstart = () => {
         setIsRecording(true);
+        setVoiceError(null);
       };
 
       recognition.onresult = (event: SpeechRecognitionEvent) => {
@@ -238,17 +239,26 @@ export default function ReportPage() {
         for (let i = 0; i < Object.keys(event.results).length; i++) {
           currentTranscript += event.results[i][0].transcript + ' ';
         }
-        setVoiceTranscript(currentTranscript.trim());
+        const cleaned = currentTranscript.trim();
+        setVoiceTranscript(cleaned);
         setText((prev) => {
-          if (!prev.includes(currentTranscript.trim())) {
-            return prev ? `${prev} ${currentTranscript.trim()}` : currentTranscript.trim();
+          if (!prev.includes(cleaned)) {
+            return prev ? `${prev} ${cleaned}` : cleaned;
           }
           return prev;
         });
       };
 
       recognition.onerror = (e) => {
-        console.warn('Speech recognition notice:', e.error);
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          setVoiceError('permission');
+        } else if (e.error === 'no-speech') {
+          setVoiceError('no-speech');
+        } else if (e.error === 'network') {
+          setVoiceError('network');
+        } else {
+          setVoiceError('failed');
+        }
         setIsRecording(false);
       };
 
@@ -258,8 +268,8 @@ export default function ReportPage() {
 
       recognition.start();
       recognitionRef.current = recognition;
-    } catch (err) {
-      console.error('Failed to start speech recognition:', err);
+    } catch {
+      setVoiceError('failed');
       setIsRecording(false);
     }
   };
@@ -275,21 +285,29 @@ export default function ReportPage() {
     }
   };
 
-  // Photo Handling with client compression
+  // Photo Handling with client compression & clear bilingual errors
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setPhotoError(null);
+
+    if (!file.type.startsWith('image/')) {
+      setPhotoError(
+        language === 'hi'
+          ? 'कृपया केवल फोटो फ़ाइल (JPEG, PNG या WEBP) चुनें।'
+          : 'Please choose an image file (JPEG, PNG, or WEBP).'
+      );
+      return;
+    }
 
     try {
       setIsUploadingPhoto(true);
-      // Client-side compression to <= 1MB
       const compressed = await compressImage(file, 1024 * 1024);
       setPhotoFile(compressed);
 
       const objectUrl = URL.createObjectURL(compressed);
       setPhotoPreview(objectUrl);
 
-      // Pre-upload to server
       const formData = new FormData();
       formData.append('file', compressed);
       const res = await fetch('/api/upload', {
@@ -297,14 +315,21 @@ export default function ReportPage() {
         body: formData,
       });
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Upload failed');
+      }
       if (data.attachmentId) {
         setAttachmentId(data.attachmentId);
       }
       if (data.url) {
         setPhotoUrl(data.url);
       }
-    } catch (err) {
-      console.error('Photo compression/upload error:', err);
+    } catch {
+      setPhotoError(
+        language === 'hi'
+          ? 'फोटो अपलोड नहीं हो सकी। इंटरनेट धीमा हो सकता है — आप बिना फोटो के भी शिकायत दर्ज कर सकते हैं।'
+          : 'Photo could not be uploaded. On slow connections, you can continue and submit without a photo.'
+      );
     } finally {
       setIsUploadingPhoto(false);
     }
@@ -316,23 +341,29 @@ export default function ReportPage() {
     setPhotoPreview(null);
     setPhotoUrl('');
     setAttachmentId('');
+    setPhotoError(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  // Submit Handler
+  // Submit Handler with slow-3G timeout and bilingual human-readable errors
   const handleSubmit = async () => {
     if (honeypot.trim() !== '') return;
     setErrorMessage(null);
+    setNetworkError(false);
     setIsSubmitting(true);
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 20000);
 
     try {
       const fullFlat = flatNumber.toUpperCase().startsWith(`${wing}-`)
         ? flatNumber.toUpperCase()
-        : `${wing}-${flatNumber.replace(/[^0-9]/g, '')}`;
+        : `${wing}-${flatNumber.replace(/[^0-9A-Za-z]/g, '')}`;
 
       const res = await fetch('/api/complaints', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           text,
           wing,
@@ -352,10 +383,38 @@ export default function ReportPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to submit complaint');
+        if (res.status === 429) {
+          throw new Error(
+            language === 'hi'
+              ? 'बहुत अधिक शिकायतें भेजी गईं। कृपया कुछ मिनट बाद पुनः प्रयास करें।'
+              : 'Too many submissions in a short time. Please wait a few minutes and try again.'
+          );
+        }
+        if (res.status === 400) {
+          throw new Error(
+            language === 'hi'
+              ? 'कृपया विवरण, फ्लैट नंबर और नाम सही से जांचें और पुनः प्रयास करें।'
+              : data.error || 'Please check your description, flat number, and name, then try again.'
+          );
+        }
+        throw new Error(
+          language === 'hi'
+            ? 'सर्वर अभी व्यस्त है। आपका ड्राफ्ट सुरक्षित है — कृपया दोबारा प्रयास करें।'
+            : 'Our server had trouble saving your complaint. Your draft is safe — please try again.'
+        );
       }
 
+      const isEmergency = Boolean(
+        data.triage?.isSafetyRisk ||
+          data.triage?.urgency === 'critical' ||
+          data.complaint?.isSafetyRisk ||
+          data.complaint?.urgency === 'critical' ||
+          aiDetected?.isSafetyRisk ||
+          aiDetected?.urgency === 'critical'
+      );
+
       setSubmittedId(data.complaint.complaintId);
+      setSubmittedEmergency(isEmergency);
       if (data.message) {
         setSubmissionMessage(data.message);
       }
@@ -366,23 +425,44 @@ export default function ReportPage() {
         localStorage.removeItem('society_report_draft');
       }
 
-      // Trigger celebration confetti
-      confetti({
-        particleCount: 120,
-        spread: 80,
-        origin: { y: 0.6 },
-        colors: ['#06b6d4', '#8b5cf6', '#10b981', '#f59e0b'],
-      });
+      // Skip confetti for reduced motion or critical emergencies
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!prefersReduced && !isEmergency) {
+        confetti({
+          particleCount: 100,
+          spread: 70,
+          origin: { y: 0.6 },
+          colors: ['#06b6d4', '#8b5cf6', '#10b981', '#f59e0b'],
+        });
+      }
     } catch (err) {
-      if (typeof window !== 'undefined' && !navigator.onLine) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
         setNetworkError(true);
         setErrorMessage(
-          'No internet connection. Your draft is safely saved. We will auto-retry when you are back online.'
+          language === 'hi'
+            ? 'इंटरनेट बहुत धीमा है और अनुरोध का समय समाप्त हो गया। आपका ड्राफ्ट सुरक्षित है — कृपया पुनः प्रयास करें।'
+            : 'The request timed out on a slow connection. Your draft is safely saved — please tap retry.'
+        );
+      } else if (typeof window !== 'undefined' && !navigator.onLine) {
+        setNetworkError(true);
+        setErrorMessage(
+          language === 'hi'
+            ? 'इंटरनेट कनेक्शन नहीं है। आपका ड्राफ्ट सुरक्षित है — कनेक्शन आते ही पुनः प्रयास करें।'
+            : 'No internet connection. Your draft is safely saved. Please retry once back online.'
         );
       } else {
-        setErrorMessage(err instanceof Error ? err.message : 'Submission failed. Please try again.');
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : language === 'hi'
+            ? 'शिकायत दर्ज नहीं हो सकी। कृपया पुनः प्रयास करें।'
+            : 'Submission failed. Please try again.'
+        );
       }
     } finally {
+      window.clearTimeout(timeoutId);
       setIsSubmitting(false);
     }
   };
@@ -395,38 +475,75 @@ export default function ReportPage() {
   };
 
   return (
-    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-3xl mx-auto">
+    <MotionConfig reducedMotion="user">
+    <div className="min-h-screen py-8 sm:py-10 px-4 sm:px-6 lg:px-8 max-w-3xl mx-auto space-y-6">
+      {/* Emergency-first Call Now Bar (never waits for AI triage) */}
+      {step < 4 && <EmergencyBar variant="default" />}
+
+      {/* Offline indicator */}
+      {isNetworkOffline && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-200 text-sm flex items-center gap-2.5"
+        >
+          <WifiOff className="w-5 h-5 shrink-0" />
+          <span>
+            {language === 'hi'
+              ? 'आप ऑफ़लाइन हैं। आपका ड्राफ्ट सुरक्षित है — इंटरनेट आने पर सबमिट करें।'
+              : 'You are offline. Your draft is saved locally — submit once back online.'}
+          </span>
+        </div>
+      )}
+
       {/* Step Header */}
-      <div className="mb-8 text-center">
+      <div className="mb-4 text-center">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 text-xs font-semibold uppercase tracking-wider mb-2">
           <Sparkles className="w-3.5 h-3.5" />
-          <span>{language === 'hi' ? '30 सेकंड रिपोर्टिंग' : '30-Second Fast Report'}</span>
+          <span>{language === 'hi' ? 'सरल 3-चरण रिपोर्ट' : '3-Step Report'}</span>
         </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-100 tracking-tight">
           {language === 'hi' ? 'सोसायटी समस्या दर्ज करें' : 'Report a Society Issue'}
         </h1>
-        <p className="text-sm text-slate-400 mt-1">
+        <p className="text-base text-slate-300 mt-1">
           {language === 'hi'
-            ? 'हिंदी, हिंग्लिश या अंग्रेजी में बोलें या लिखें। एआई तुरंत वर्गीकृत करेगा।'
-            : 'Type or speak in Hindi, Hinglish, or English. AI classifies and alerts the team instantly.'}
+            ? 'हिंदी, हिंग्लिश या अंग्रेजी में बोलें या लिखें। स्वचालित ट्राइएज आपकी शिकायत को वर्गीकृत करता है।'
+            : 'Type or speak in Hindi, Hinglish, or English. Automated triage categorises your complaint for the committee.'}
         </p>
 
         {/* Progress bar */}
         {step < 4 && (
           <div className="mt-6 max-w-md mx-auto">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-400 mb-2">
-              <span className={step >= 1 ? 'text-cyan-400 font-bold' : ''}>1. {t.wizardStep1.split('. ')[1]}</span>
-              <span className={step >= 2 ? 'text-cyan-400 font-bold' : ''}>2. {t.wizardStep2.split('. ')[1]}</span>
-              <span className={step >= 3 ? 'text-cyan-400 font-bold' : ''}>3. {t.wizardStep3.split('. ')[1]}</span>
+            <div className="flex items-center justify-between text-xs sm:text-sm font-semibold text-slate-300 mb-2">
+              <span aria-current={step === 1 ? 'step' : undefined} className={step >= 1 ? 'text-cyan-300 font-bold' : ''}>
+                1. {t.wizardStep1.split('. ')[1]}
+              </span>
+              <span aria-current={step === 2 ? 'step' : undefined} className={step >= 2 ? 'text-cyan-300 font-bold' : ''}>
+                2. {t.wizardStep2.split('. ')[1]}
+              </span>
+              <span aria-current={step === 3 ? 'step' : undefined} className={step >= 3 ? 'text-cyan-300 font-bold' : ''}>
+                3. {t.wizardStep3.split('. ')[1]}
+              </span>
             </div>
-            <div className="w-full h-2 rounded-full bg-white/5 overflow-hidden border border-white/10">
+            <div
+              role="progressbar"
+              aria-valuemin={1}
+              aria-valuemax={3}
+              aria-valuenow={step}
+              aria-label={language === 'hi' ? `चरण ${step} / 3` : `Step ${step} of 3`}
+              className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden border border-white/10"
+            >
               <motion.div
                 className="h-full bg-gradient-to-r from-cyan-500 to-violet-600 rounded-full"
                 initial={{ width: '33%' }}
                 animate={{ width: `${(step / 3) * 100}%` }}
-                transition={{ duration: 0.3 }}
+                transition={{ duration: 0.25 }}
               />
             </div>
+            {draftSaved && (
+              <p className="text-xs text-slate-400 mt-1.5">
+                {language === 'hi' ? 'ड्राफ्ट इस डिवाइस पर सुरक्षित है।' : 'Draft saved on this device.'}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -462,11 +579,12 @@ export default function ReportPage() {
 
                 <div className="relative">
                   <textarea
+                    ref={textareaRef}
                     rows={4}
                     value={text}
                     onChange={(e) => setText(e.target.value)}
                     placeholder={t.textPlaceholder}
-                    className="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/15 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 transition-all text-sm leading-relaxed"
+                    className="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/15 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 transition-all text-base leading-relaxed"
                   />
                   {text && (
                     <button
@@ -547,9 +665,58 @@ export default function ReportPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span>{t.speechNotSupported}</span>
+                  <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-sm text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-400" />
+                      <span>{t.speechNotSupported}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => textareaRef.current?.focus()}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-slate-100 font-semibold text-xs shrink-0"
+                    >
+                      <Keyboard className="w-4 h-4" />
+                      <span>{language === 'hi' ? 'लिखकर दर्ज करें' : 'Type instead'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {voiceError && (
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-sm text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-400" />
+                      <span>
+                        {voiceError === 'permission'
+                          ? language === 'hi'
+                            ? 'माइक्रोफ़ोन की अनुमति नहीं मिली। ब्राउज़र सेटिंग्स में माइक चालू करें या नीचे लिखकर शिकायत दर्ज करें।'
+                            : 'Microphone permission was denied. Enable mic access in browser settings or type your complaint above.'
+                          : voiceError === 'no-speech'
+                          ? language === 'hi'
+                            ? 'कोई आवाज़ नहीं सुनाई दी। दोबारा बोलने का प्रयास करें या लिखकर दर्ज करें।'
+                            : 'No speech was detected. Please try again or type your complaint above.'
+                          : voiceError === 'network'
+                          ? language === 'hi'
+                            ? 'वॉइस सेवा के लिए इंटरनेट कनेक्शन चाहिए। कृपया लिखकर शिकायत दर्ज करें।'
+                            : 'Voice input needs a stable internet connection. Please type your complaint above.'
+                          : language === 'hi'
+                          ? 'वॉइस रिकॉर्डिंग शुरू नहीं हो सकी। कृपया नीचे लिखकर शिकायत दर्ज करें।'
+                          : 'Could not start voice recording. Please type your complaint above.'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVoiceError(null);
+                        textareaRef.current?.focus();
+                      }}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-slate-100 font-semibold text-xs shrink-0"
+                    >
+                      <Keyboard className="w-4 h-4" />
+                      <span>{language === 'hi' ? 'लिखकर दर्ज करें' : 'Type instead'}</span>
+                    </button>
                   </div>
                 )}
 
@@ -607,7 +774,14 @@ export default function ReportPage() {
                 )}
               </div>
 
-              {/* Bottom Nav */}
+                {photoError && (
+                  <p role="alert" className="mt-2 text-sm text-amber-300 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{photoError}</span>
+                  </p>
+                )}
+
+                {/* Bottom Nav */}
               <div className="pt-4 flex justify-end">
                 <button
                   type="button"
@@ -811,11 +985,8 @@ export default function ReportPage() {
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">{t.aiPreviewDesc}</p>
 
-                {aiDetected?.isSafetyRisk && (
-                  <div className="p-3 rounded-lg bg-red-500/20 border border-red-500/40 text-red-200 text-xs flex items-center gap-2">
-                    <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
-                    <span className="font-semibold">{t.safetyRiskNotice}</span>
-                  </div>
+                {(aiDetected?.isSafetyRisk || aiDetected?.urgency === 'critical') && (
+                  <EmergencyBar variant="alerted" />
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
@@ -1016,6 +1187,8 @@ export default function ReportPage() {
               transition={{ duration: 0.3 }}
               className="text-center py-6 space-y-6"
             >
+              {submittedEmergency && <EmergencyBar variant="alerted" />}
+
               <div className="w-16 h-16 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center mx-auto text-emerald-400 shadow-xl shadow-emerald-500/20">
                 <CheckCircle2 className="w-8 h-8" />
               </div>
@@ -1083,6 +1256,10 @@ export default function ReportPage() {
                     setPhotoFile(null);
                     setPhotoPreview(null);
                     setSubmittedId(null);
+                    setSubmittedEmergency(false);
+                    setCategoryOverride(null);
+                    setCategoryConfirmed(false);
+                    setDraftSaved(false);
                     setStep(1);
                   }}
                   className="w-full sm:w-auto px-5 py-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-sm font-semibold border border-white/10 transition-colors cursor-pointer"
@@ -1095,5 +1272,6 @@ export default function ReportPage() {
         </AnimatePresence>
       </div>
     </div>
+    </MotionConfig>
   );
 }

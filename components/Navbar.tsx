@@ -55,7 +55,7 @@ export default function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-white/10 bg-[#0B1020]/80 backdrop-blur-md transition-colors">
+    <header className="sticky top-0 z-50 w-full border-b header-surface backdrop-blur-md transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
@@ -144,30 +144,33 @@ export default function Navbar() {
 
           {/* Right controls: Language, Theme, Auth */}
           <div className="flex items-center gap-2 sm:gap-2.5">
-            {/* Single Language switch (Desktop & Mobile consistent placement) */}
-            <button
-              onClick={() => setLanguage(language === 'en' ? 'hi' : 'en')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 transition-colors"
-              title="Toggle Language / भाषा बदलें"
-              aria-label="Toggle Language"
-            >
-              <Languages className="w-3.5 h-3.5 text-cyan-400" />
-              <span>{language === 'en' ? 'हिंदी' : 'English'}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setLanguage(language === 'en' ? 'hi' : 'en')}
+                className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg text-sm font-semibold bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 transition-colors cursor-pointer"
+                title="Toggle Language / भाषा बदलें"
+                aria-label="Toggle Language"
+              >
+                <Languages className="w-4 h-4 text-cyan-400" />
+                <span>{language === 'en' ? 'हिंदी' : 'English'}</span>
+              </button>
 
-            {/* Theme switch */}
-            <button
-              onClick={toggleTheme}
-              className="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-white/10 transition-colors"
-              title="Toggle Theme"
-              aria-label="Toggle Theme"
-            >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4 text-violet-400" />
-              )}
-            </button>
+              {/* Theme switch */}
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-slate-100 hover:bg-white/5 border border-white/10 transition-colors cursor-pointer"
+                title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-4 h-4 text-amber-400" />
+                ) : (
+                  <Moon className="w-4 h-4 text-violet-400" />
+                )}
+              </button>
+            </div>
 
             {/* Desktop Auth button */}
             <div className="hidden md:flex items-center">

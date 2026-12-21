@@ -19,12 +19,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const saved = localStorage.getItem('society_theme') as Theme | null;
-    if (saved === 'light' || saved === 'dark') {
-      setTheme(saved);
-      document.documentElement.classList.toggle('light-theme', saved === 'light');
-    } else {
-      setTheme('dark');
-      document.documentElement.classList.remove('light-theme');
+    const resolved: Theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+    document.documentElement.classList.toggle('light-theme', resolved === 'light');
+    if (resolved !== 'dark') {
+      const timer = window.setTimeout(() => setTheme(resolved), 0);
+      return () => window.clearTimeout(timer);
     }
   }, []);
 

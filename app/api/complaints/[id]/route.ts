@@ -5,6 +5,8 @@ import { complaintUpdateSchema } from '@/lib/validators';
 import { getSessionFromRequest, requireRole } from '@/lib/auth';
 import { ComplaintStatus, IComplaint, TimelineEvent } from '@/types';
 import ComplaintModel from '@/models/Complaint';
+import AuditLogModel from '@/models/AuditLog';
+import { connectDB } from '@/lib/db';
 import { deleteComplaintsWithAttachments, ACTIVE_STATUSES } from '@/lib/data/complaints';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +24,7 @@ export async function GET(
     }
 
     const session = getSessionFromRequest(req);
-    let outputComplaint = { ...complaint };
+    const outputComplaint = { ...complaint };
     if (!session) {
       outputComplaint.phone = '';
       outputComplaint.internalNotes = [];
@@ -80,17 +82,20 @@ export async function PATCH(
     const updatedInternalNotes = [...(complaint.internalNotes || [])];
 
     let aiOverridden = complaint.aiOverridden;
+    const overrideChanges: string[] = [];
     if (category && category !== complaint.category) {
       updates.category = category;
       updates.originalAiCategory = complaint.originalAiCategory || complaint.category;
       updates.overriddenBy = actorName || session.name;
       aiOverridden = true;
+      overrideChanges.push(`category: ${complaint.category} → ${category}`);
     }
     if (urgency && urgency !== complaint.urgency) {
       updates.urgency = urgency;
       updates.originalAiUrgency = complaint.originalAiUrgency || complaint.urgency;
       updates.overriddenBy = actorName || session.name;
       aiOverridden = true;
+      overrideChanges.push(`urgency: ${complaint.urgency} → ${urgency}`);
     }
     if (urgencyScore !== undefined) {
       updates.urgencyScore = urgencyScore;
@@ -177,6 +182,25 @@ export async function PATCH(
     updates.internalNotes = updatedInternalNotes;
 
     const saved = await updateComplaint(complaint.complaintId, updates);
+
+    // Record AI override in AuditLog for committee accountability
+    if (overrideChanges.length > 0) {
+      try {
+        const conn = await connectDB();
+        if (conn) {
+          await AuditLogModel.create({
+            action: 'ai_override',
+            actorName: actorName || session.name,
+            actorRole: session.role,
+            details: `${complaint.complaintId}: ${overrideChanges.join(', ')}`,
+            count: 1,
+            targetType: 'complaint',
+          });
+        }
+      } catch (auditErr) {
+        console.error('Audit log write failed:', auditErr);
+      }
+    }
 
     try {
       revalidatePath('/dashboard');

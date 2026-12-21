@@ -20,9 +20,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const saved = localStorage.getItem('society_lang') as Language | null;
-    if (saved === 'hi' || saved === 'en') {
-      setLanguageState(saved);
-    }
+    if (saved !== 'hi' && saved !== 'en') return;
+    const timer = window.setTimeout(() => setLanguageState(saved), 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const setLanguage = (lang: Language) => {

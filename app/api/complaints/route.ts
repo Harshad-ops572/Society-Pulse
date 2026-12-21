@@ -9,36 +9,22 @@ import {
   updateComplaint,
 } from '@/lib/dataStore';
 import { triageComplaint } from '@/lib/ai';
+import { escalateSafetyRisk } from '@/lib/notifications';
 import { complaintSubmitSchema } from '@/lib/validators';
 import { generateComplaintId } from '@/lib/utils';
-import { getSessionFromRequest } from '@/lib/auth';
+import { getSessionFromRequest, maskPhoneNumber } from '@/lib/auth';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import ComplaintModel from '@/models/Complaint';
-import { UrgencyLevel } from '@/types';
-
-// Rate limiting in-memory map (IP-based, 10 submissions per 10 minutes)
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+import { IComplaint, UrgencyLevel } from '@/types';
 
 // Idempotency map to prevent duplicate submissions on network retries
-const idempotencyMap = new Map<string, { complaint: any; createdAt: number }>();
-
-function checkRateLimit(ip: string): boolean {
-  const now = Date.now();
-  const record = rateLimitMap.get(ip);
-  if (!record || now > record.resetAt) {
-    rateLimitMap.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
-    return true;
-  }
-  if (record.count >= 15) {
-    return false;
-  }
-  record.count++;
-  return true;
-}
+const idempotencyMap = new Map<string, { complaint: IComplaint; createdAt: number }>();
 
 export async function POST(req: NextRequest) {
   try {
-    const ip = req.headers.get('x-forwarded-for') || '127.0.0.1';
-    if (!checkRateLimit(ip)) {
+    const ip = getClientIp(req);
+    const rl = checkRateLimit('complaints_submit', ip, 15, 10 * 60 * 1000);
+    if (!rl.allowed) {
       return NextResponse.json(
         { error: 'Too many submissions. Please wait a few minutes before submitting again.' },
         { status: 429 }
@@ -121,6 +107,9 @@ export async function POST(req: NextRequest) {
         setTimeout(() => reject(new Error('AI triage timed out (>8s)')), 8000)
       );
       triageResult = await Promise.race([triagePromise, timeoutPromise]);
+      if (typeof triageResult.confidence === 'number' && triageResult.confidence < 0.7) {
+        needsManualTriage = true;
+      }
     } catch (err) {
       console.error('Triage error, using manual fallback:', err);
       needsManualTriage = true;
@@ -133,7 +122,9 @@ export async function POST(req: NextRequest) {
         urgencyScore: 50,
         urgencyReason: 'AI triage timeout - flagged for manual review',
         isSafetyRisk: false,
-        confidence: 0.5,
+        confidence: 0.4,
+        aiSource: 'heuristic' as const,
+        scoreFactors: ['AI service timed out — manual committee review requested'],
         location: commonArea || `Wing ${wing} Flat ${flatNumber}`,
         duplicateOfId: null,
         duplicateConfidence: 0,
@@ -175,6 +166,23 @@ export async function POST(req: NextRequest) {
     // Determine final category (honour confirmedCategory from resident)
     const finalCategory = confirmedCategory || triageResult.category || 'other';
     const isResidentOverride = Boolean(confirmedCategory && confirmedCategory !== triageResult.category);
+    const shouldEscalateSafety = Boolean(
+      triageResult.isSafetyRisk || triageResult.urgency === 'critical'
+    );
+
+    const escalationOutcome = shouldEscalateSafety
+      ? await escalateSafetyRisk({
+          complaintId,
+          summary: triageResult.summary || text.slice(0, 50),
+          category: finalCategory,
+          urgency: triageResult.urgency || 'critical',
+          urgencyScore: triageResult.urgencyScore || 95,
+          wing,
+          flatNumber,
+          urgencyReason: triageResult.urgencyReason || 'Safety hazard detected',
+          isSafetyRisk: Boolean(triageResult.isSafetyRisk),
+        })
+      : null;
 
     // 6. Create Complaint
     const newComplaint = await createComplaint({
@@ -201,6 +209,9 @@ export async function POST(req: NextRequest) {
       reportCount: 1,
       assignedTo: null,
       needsManualTriage,
+      aiConfidence: typeof triageResult.confidence === 'number' ? triageResult.confidence : null,
+      aiSource: triageResult.aiSource || 'heuristic',
+      safetyEscalated: Boolean(escalationOutcome?.escalated),
       aiOverridden: isResidentOverride,
       originalAiCategory: isResidentOverride ? triageResult.category : undefined,
       overriddenBy: isResidentOverride ? 'Resident Confirmation' : undefined,
@@ -209,11 +220,13 @@ export async function POST(req: NextRequest) {
         {
           status: 'new',
           note: `Complaint submitted by ${residentName} (${flatNumber}). ${
-            needsManualTriage
-              ? 'Flagged for manual committee review.'
+            triageResult.aiSource === 'heuristic'
+              ? 'Rule-based triage, AI unavailable.'
               : `AI triaged as ${triageResult.urgency.toUpperCase()} (${finalCategory}).`
+          }${needsManualTriage ? ' Flagged for manual review.' : ''}${
+            escalationOutcome ? ` ${escalationOutcome.note}` : ''
           }`,
-          by: needsManualTriage ? 'Resident (Manual Review Needed)' : 'Resident & AI Triage',
+          by: needsManualTriage ? 'Resident (Manual Review Needed)' : 'Resident & Triage Engine',
           at: new Date(),
         },
       ],
@@ -260,6 +273,14 @@ export const revalidate = 0;
 
 export async function GET(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json(
+        { error: 'Unauthorized: authentication required to list complaints' },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const scope = (searchParams.get('scope') as 'active' | 'resolved' | 'all') || 'active';
     const status = searchParams.get('status') || undefined;
@@ -279,11 +300,10 @@ export async function GET(req: NextRequest) {
       includeArchived,
     });
 
-    const session = getSessionFromRequest(req);
-    const outputComplaints = session?.role === 'demo'
+    const outputComplaints = session.role === 'demo'
       ? complaints.map((c) => ({
           ...c,
-          phone: c.phone ? c.phone.replace(/(\d{4,6})(\d{4})$/, '••••••$2') : '',
+          phone: maskPhoneNumber(c.phone),
         }))
       : complaints;
 

@@ -21,9 +21,6 @@ export async function GET(
       return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
     }
 
-    const { searchParams } = new URL(req.url);
-    const isThumb = searchParams.get('thumb') === '1';
-
     // Set immutable caching headers
     const headers = new Headers();
     headers.set('Content-Type', attachment.contentType || 'image/webp');
@@ -31,11 +28,23 @@ export async function GET(
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
     headers.set('X-Content-Type-Options', 'nosniff');
 
-    const buffer = Buffer.isBuffer(attachment.data)
-      ? attachment.data
-      : Buffer.from((attachment.data as any).buffer || attachment.data);
+    const rawData = attachment.data as unknown;
+    let bodyBytes: Uint8Array;
+    if (Buffer.isBuffer(rawData)) {
+      bodyBytes = new Uint8Array(rawData);
+    } else if (rawData instanceof Uint8Array) {
+      bodyBytes = rawData;
+    } else if (rawData && typeof rawData === 'object' && 'buffer' in rawData) {
+      const binaryLike = rawData as { buffer: Uint8Array | ArrayBuffer };
+      bodyBytes =
+        binaryLike.buffer instanceof Uint8Array
+          ? binaryLike.buffer
+          : new Uint8Array(binaryLike.buffer);
+    } else {
+      bodyBytes = new Uint8Array();
+    }
 
-    return new NextResponse(buffer, {
+    return new NextResponse(Buffer.from(bodyBytes), {
       status: 200,
       headers,
     });

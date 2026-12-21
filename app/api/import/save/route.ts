@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
     const count = await ComplaintModel.countDocuments();
     let currentSeq = count + 1;
 
-    const createdComplaints: any[] = [];
+    const createdComplaints: Array<{ complaintId: string }> = [];
 
     for (const ticket of tickets) {
       const complaintId = generateComplaintId(currentSeq++, currentYear);

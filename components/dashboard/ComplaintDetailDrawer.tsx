@@ -2,23 +2,18 @@
 
 import React, { useState } from 'react';
 import { IComplaint, ComplaintStatus, ComplaintCategory, UrgencyLevel } from '@/types';
-import { formatDate, getSlaCountdown, getStatusBadgeStyle, getUrgencyBadgeStyle } from '@/lib/utils';
+import { formatDate, getStatusBadgeStyle } from '@/lib/utils';
 import {
   X,
   Sparkles,
   Flame,
-  Clock,
-  User,
-  Building,
   Save,
   Send,
   Lock,
-  MessageSquare,
   CheckCircle2,
-  CopyCheck,
-  RotateCcw,
   Trash2,
   AlertOctagon,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface DrawerProps {
@@ -29,21 +24,32 @@ interface DrawerProps {
   onDelete?: (complaintId: string) => void;
 }
 
-export default function ComplaintDetailDrawer({
+export default function ComplaintDetailDrawer(props: DrawerProps) {
+  if (!props.complaint) return null;
+  return (
+    <DrawerBody
+      key={props.complaint.complaintId}
+      complaint={props.complaint}
+      currentUser={props.currentUser}
+      onClose={props.onClose}
+      onUpdate={props.onUpdate}
+      onDelete={props.onDelete}
+    />
+  );
+}
+
+function DrawerBody({
   complaint,
   currentUser,
   onClose,
   onUpdate,
   onDelete,
-}: DrawerProps) {
-  if (!complaint) return null;
-
-  // Local state for edits
+}: Omit<DrawerProps, 'complaint'> & { complaint: IComplaint }) {
   const [status, setStatus] = useState<ComplaintStatus>(complaint.status);
   const [assignedTo, setAssignedTo] = useState<string>(complaint.assignedTo || '');
   const [category, setCategory] = useState<ComplaintCategory>(complaint.category);
   const [urgency, setUrgency] = useState<UrgencyLevel>(complaint.urgency);
-  const [urgencyScore, setUrgencyScore] = useState<number>(complaint.urgencyScore);
+  const [urgencyScore] = useState<number>(complaint.urgencyScore);
   const [internalNoteInput, setInternalNoteInput] = useState('');
   const [residentUpdateNote, setResidentUpdateNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -56,6 +62,14 @@ export default function ComplaintDetailDrawer({
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const isAdmin = currentUser?.role === 'admin';
+  const confidencePercent =
+    typeof complaint.aiConfidence === 'number'
+      ? Math.round(complaint.aiConfidence * 100)
+      : null;
+  const isLowConfidence =
+    complaint.needsManualTriage ||
+    (typeof complaint.aiConfidence === 'number' && complaint.aiConfidence < 0.7);
+  const isRuleBasedFallback = complaint.aiSource === 'heuristic';
 
   const handleSave = async () => {
     setSaving(true);
@@ -83,7 +97,6 @@ export default function ComplaintDetailDrawer({
         setInternalNoteInput('');
         setResidentUpdateNote('');
         setSaveSuccess(true);
-        // If ticket was resolved, close drawer immediately so active view updates
         if (status === 'resolved' || status === 'rejected') {
           setTimeout(() => {
             onClose();
@@ -121,16 +134,19 @@ export default function ComplaintDetailDrawer({
     }
   };
 
-  const urgencyBadge = getUrgencyBadgeStyle(urgency);
   const statusBadge = getStatusBadgeStyle(status);
-  const sla = getSlaCountdown(complaint.slaDueAt);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/60 backdrop-blur-sm flex justify-end">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Complaint details for ${complaint.complaintId}`}
+      className="fixed inset-0 z-50 overflow-hidden bg-black/60 backdrop-blur-sm flex justify-end"
+    >
       <div className="w-full max-w-2xl bg-[#0d1322] border-l border-white/10 h-full overflow-y-auto flex flex-col shadow-2xl p-6 space-y-6">
         {/* Drawer Header */}
         <div className="flex items-center justify-between pb-4 border-b border-white/10">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="font-mono text-xl font-extrabold text-cyan-300">
               {complaint.complaintId}
             </span>
@@ -140,7 +156,7 @@ export default function ComplaintDetailDrawer({
               {statusBadge.label}
             </span>
             {complaint.aiOverridden && (
-              <span className="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">
+              <span className="px-2 py-0.5 rounded text-xs bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">
                 Committee Overridden
               </span>
             )}
@@ -148,42 +164,65 @@ export default function ComplaintDetailDrawer({
 
           <button
             type="button"
+            aria-label="Close complaint details"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
+        {/* Rule-based fallback notice */}
+        {isRuleBasedFallback && (
+          <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-600/60 text-slate-200 text-xs flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            <span>
+              <strong>Rule-based triage, AI unavailable</strong> — classified using keyword rules rather than Gemini AI.
+            </span>
+          </div>
+        )}
+
+        {/* Low confidence human review flag */}
+        {isLowConfidence && (
+          <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-200 text-xs flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            <span>
+              <strong>Needs human review:</strong> Low triage confidence
+              {confidencePercent !== null ? ` (${confidencePercent}%)` : ''}. Please confirm category and urgency below.
+            </span>
+          </div>
+        )}
+
         {/* Human Override Log Note */}
         {complaint.aiOverridden && (
           <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2.5">
-            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
             <span>
-              <strong>Human Override:</strong> AI suggested{' '}
+              <strong>Human Override:</strong> Suggested{' '}
               <span className="underline font-bold">
                 {complaint.originalAiCategory || complaint.originalAiUrgency || 'previous classification'}
               </span>
-              , changed by {complaint.overriddenBy || 'Committee Volunteer'}
+              , changed by {complaint.overriddenBy || 'Committee Volunteer'}.
             </span>
           </div>
         )}
 
         {saveSuccess && (
-          <div className="p-3 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-semibold flex items-center gap-2">
+          <div role="status" className="p-3 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-semibold flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4" />
-            <span>Changes and notes saved successfully!</span>
+            <span>Changes and notes saved successfully.</span>
           </div>
         )}
 
         {/* Safety Risk Alert */}
         {complaint.isSafetyRisk && (
-          <div className="p-3.5 rounded-xl bg-red-500/20 border border-red-500/40 text-red-200 text-xs flex items-center gap-2.5">
-            <Flame className="w-5 h-5 text-red-400 shrink-0" />
+          <div role="alert" className="p-3.5 rounded-xl bg-red-500/20 border border-red-500/40 text-red-100 text-xs flex items-center gap-2.5">
+            <Flame className="w-5 h-5 text-red-400 shrink-0" aria-hidden="true" />
             <div>
               <span className="font-bold block">Safety Hazard Flagged</span>
-              <span className="text-[11px] text-red-300">
-                This issue involves severe electrical, structural, elevator, or water risks.
+              <span className="text-red-200">
+                This issue involves electrical, lift, gas, fire, or water safety risk.
+                {complaint.safetyEscalated ? ' Immediate safety escalation logged.' : ''}
               </span>
             </div>
           </div>
@@ -191,27 +230,28 @@ export default function ComplaintDetailDrawer({
 
         {/* Original Report Box */}
         <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="font-semibold uppercase tracking-wider text-[10px]">
-              Resident Report ({complaint.language.toUpperCase()}):
+          <div className="flex items-center justify-between text-xs text-slate-300">
+            <span className="font-semibold uppercase tracking-wider">
+              Resident Report ({complaint.language.toUpperCase()})
             </span>
             <span>{formatDate(complaint.createdAt)}</span>
           </div>
-          <p className="text-slate-100 text-sm italic font-medium leading-relaxed">
+          <p className="text-slate-100 text-base italic font-medium leading-relaxed">
             &ldquo;{complaint.originalText}&rdquo;
           </p>
           {complaint.translatedText && complaint.language !== 'en' && (
-            <div className="pt-2 border-t border-white/5 text-xs text-slate-400">
+            <div className="pt-2 border-t border-white/5 text-sm text-slate-300">
               <span className="text-cyan-400 font-semibold">English Translation: </span>
-              <span className="text-slate-200">{complaint.translatedText}</span>
+              <span className="text-slate-100">{complaint.translatedText}</span>
             </div>
           )}
-          <div className="pt-2 flex items-center justify-between text-xs text-slate-400 border-t border-white/5">
+          <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 border-t border-white/5">
             <span>
-              Reported by: <strong className="text-slate-200">{complaint.residentName}</strong> ({complaint.phone || 'No phone'})
+              Reported by: <strong className="text-slate-100">{complaint.residentName}</strong>{' '}
+              ({complaint.phone || 'No phone'})
             </span>
             <span>
-              Flat: <strong className="text-slate-200">{complaint.wing}-{complaint.flatNumber}</strong>
+              Flat: <strong className="text-slate-100">{complaint.wing}-{complaint.flatNumber}</strong>
             </span>
           </div>
         </div>
@@ -219,7 +259,7 @@ export default function ComplaintDetailDrawer({
         {/* Photo Attachment */}
         {complaint.photoUrl && (
           <div className="space-y-1.5">
-            <span className="text-xs text-slate-400 font-semibold block">Attached Evidence:</span>
+            <span className="text-xs text-slate-300 font-semibold block">Attached Evidence:</span>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={complaint.photoUrl}
@@ -229,27 +269,50 @@ export default function ComplaintDetailDrawer({
           </div>
         )}
 
-        {/* AI Triage & Override Controls */}
-        <div className="p-4 rounded-xl bg-gradient-to-br from-cyan-950/20 to-violet-950/20 border border-cyan-500/20 space-y-4 text-xs">
-          <div className="flex items-center justify-between">
+        {/* AI Triage Confidence, Why This Score & Override Controls */}
+        <div className="p-4 rounded-xl bg-gradient-to-br from-cyan-950/25 to-violet-950/25 border border-cyan-500/25 space-y-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-bold text-slate-100">
-              <Sparkles className="w-4 h-4 text-cyan-400" />
-              <span>AI Triage Reasoning & Override</span>
+              <Sparkles className="w-4 h-4 text-cyan-400" aria-hidden="true" />
+              <span>Triage Confidence &amp; Override</span>
             </div>
-            <span className="text-[11px] text-cyan-300 font-semibold">
-              Score: {urgencyScore}/100
-            </span>
+            <div className="flex items-center gap-2 text-xs font-mono">
+              <span className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-semibold">
+                Urgency: {urgencyScore}/100
+              </span>
+              {confidencePercent !== null && (
+                <span
+                  className={`px-2 py-0.5 rounded font-semibold ${
+                    confidencePercent < 70
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-emerald-500/20 text-emerald-300'
+                  }`}
+                >
+                  Confidence: {confidencePercent}%
+                </span>
+              )}
+            </div>
           </div>
 
-          <p className="text-slate-300 italic">{complaint.urgencyReason}</p>
+          <div className="p-3 rounded-lg bg-black/35 border border-white/10 space-y-1">
+            <span className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
+              Why this score
+            </span>
+            <p className="text-sm text-slate-200 leading-relaxed">
+              {complaint.urgencyReason || 'No rationale recorded for this ticket.'}
+            </p>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div>
-              <label className="block text-slate-400 mb-1">Category Override</label>
+              <label htmlFor="drawer-category" className="block text-xs text-slate-300 mb-1">
+                Category Override
+              </label>
               <select
+                id="drawer-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ComplaintCategory)}
-                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500"
               >
                 <option value="water">Water</option>
                 <option value="lift">Lift</option>
@@ -263,11 +326,14 @@ export default function ComplaintDetailDrawer({
             </div>
 
             <div>
-              <label className="block text-slate-400 mb-1">Urgency Override</label>
+              <label htmlFor="drawer-urgency" className="block text-xs text-slate-300 mb-1">
+                Urgency Override
+              </label>
               <select
+                id="drawer-urgency"
                 value={urgency}
                 onChange={(e) => setUrgency(e.target.value as UrgencyLevel)}
-                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500"
               >
                 <option value="critical">Critical</option>
                 <option value="high">High</option>
@@ -279,13 +345,16 @@ export default function ComplaintDetailDrawer({
         </div>
 
         {/* Status & Assignment */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div>
-            <label className="block text-slate-400 mb-1 font-semibold">Status Stage</label>
+            <label htmlFor="drawer-status" className="block text-xs text-slate-300 mb-1 font-semibold">
+              Status Stage
+            </label>
             <select
+              id="drawer-status"
               value={status}
               onChange={(e) => setStatus(e.target.value as ComplaintStatus)}
-              className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/15 text-slate-100 font-semibold focus:outline-none focus:ring-1 focus:ring-cyan-500"
+              className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-white/5 border border-white/15 text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-cyan-500"
             >
               <option value="new">New</option>
               <option value="assigned">Assigned</option>
@@ -297,48 +366,52 @@ export default function ComplaintDetailDrawer({
           </div>
 
           <div>
-            <label className="block text-slate-400 mb-1 font-semibold">Assign To</label>
+            <label htmlFor="drawer-assignee" className="block text-xs text-slate-300 mb-1 font-semibold">
+              Assign To
+            </label>
             <input
+              id="drawer-assignee"
               type="text"
               value={assignedTo}
               onChange={(e) => setAssignedTo(e.target.value)}
               placeholder="e.g. Ramesh (Plumber) / Otis AMC"
-              className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/15 text-slate-100 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+              className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-white/5 border border-white/15 text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500"
             />
           </div>
         </div>
 
         {/* Send update to resident note */}
-        <div className="space-y-2 text-xs">
-          <label className="block text-slate-300 font-semibold flex items-center gap-1.5">
-            <Send className="w-3.5 h-3.5 text-cyan-400" />
+        <div className="space-y-2 text-sm">
+          <label htmlFor="drawer-resident-update" className="block text-xs text-slate-200 font-semibold flex items-center gap-1.5">
+            <Send className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
             <span>Send Progress Update to Resident (Visible on Tracking page)</span>
           </label>
           <textarea
+            id="drawer-resident-update"
             rows={2}
             value={residentUpdateNote}
             onChange={(e) => setResidentUpdateNote(e.target.value)}
             placeholder="e.g., Plumber has been dispatched and will arrive between 3-4 PM."
-            className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/15 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/15 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
           />
         </div>
 
         {/* Internal Committee Notes (Private) */}
-        <div className="p-4 rounded-xl bg-black/40 border border-white/10 space-y-3 text-xs">
-          <div className="flex items-center gap-2 text-amber-400 font-bold">
-            <Lock className="w-3.5 h-3.5" />
+        <div className="p-4 rounded-xl bg-black/40 border border-white/10 space-y-3 text-sm">
+          <div className="flex items-center gap-2 text-amber-300 font-bold text-xs">
+            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Internal Notes (Hidden from Residents)</span>
           </div>
 
           {complaint.internalNotes && complaint.internalNotes.length > 0 && (
             <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
               {complaint.internalNotes.map((note, idx) => (
-                <div key={idx} className="p-2.5 rounded-lg bg-white/5 border border-white/5 space-y-0.5">
-                  <div className="flex justify-between text-[10px] text-slate-400">
-                    <span className="font-semibold text-slate-300">{note.author}</span>
+                <div key={idx} className="p-2.5 rounded-lg bg-white/5 border border-white/5 space-y-0.5 text-xs">
+                  <div className="flex justify-between text-slate-300">
+                    <span className="font-semibold">{note.author}</span>
                     <span>{formatDate(note.createdAt)}</span>
                   </div>
-                  <p className="text-slate-200">{note.note}</p>
+                  <p className="text-slate-100">{note.note}</p>
                 </div>
               ))}
             </div>
@@ -346,24 +419,25 @@ export default function ComplaintDetailDrawer({
 
           <textarea
             rows={2}
+            aria-label="Add internal committee note"
             value={internalNoteInput}
             onChange={(e) => setInternalNoteInput(e.target.value)}
             placeholder="Add confidential notes, contractor invoices, quotes, or internal discussion..."
-            className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-amber-500 text-xs"
+            className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 text-sm"
           />
         </div>
 
         {/* Timeline History */}
         <div className="space-y-2 text-xs">
-          <span className="font-bold text-slate-300 block">Activity History</span>
+          <span className="font-bold text-slate-200 block">Activity History</span>
           <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
             {complaint.timeline.map((ev, i) => (
               <div key={i} className="p-2.5 rounded-lg bg-white/5 border border-white/5 space-y-0.5">
-                <div className="flex justify-between text-[10px] text-slate-400">
-                  <span className="font-semibold text-slate-300">{ev.by}</span>
+                <div className="flex justify-between text-slate-300">
+                  <span className="font-semibold">{ev.by}</span>
                   <span>{formatDate(ev.at)}</span>
                 </div>
-                <p className="text-slate-200">{ev.note}</p>
+                <p className="text-slate-100">{ev.note}</p>
               </div>
             ))}
           </div>
@@ -375,7 +449,7 @@ export default function ComplaintDetailDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-semibold cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 text-sm font-semibold cursor-pointer"
             >
               Close
             </button>
@@ -388,11 +462,11 @@ export default function ComplaintDetailDrawer({
                   setDeleteError(null);
                   setShowDeleteModal(true);
                 }}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 text-xs font-semibold transition-colors cursor-pointer"
+                className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-300 border border-red-500/30 text-sm font-semibold transition-colors cursor-pointer"
                 title="Permanently delete ticket (Admin only)"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete Ticket</span>
+                <Trash2 className="w-4 h-4" />
+                <span>Delete</span>
               </button>
             )}
           </div>
@@ -401,9 +475,9 @@ export default function ComplaintDetailDrawer({
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-violet-600 hover:opacity-90 disabled:opacity-50 text-white font-bold text-xs shadow-md shadow-cyan-500/20 cursor-pointer"
+            className="min-h-[44px] flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-violet-600 hover:opacity-95 disabled:opacity-50 text-white font-bold text-sm shadow-md cursor-pointer"
           >
-            <Save className="w-3.5 h-3.5" />
+            <Save className="w-4 h-4" />
             <span>{saving ? 'Saving...' : 'Save All Changes'}</span>
           </button>
         </div>
@@ -411,31 +485,32 @@ export default function ComplaintDetailDrawer({
         {/* Admin Confirmation Modal for Ticket Deletion */}
         {showDeleteModal && (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-            <div className="w-full max-w-md rounded-2xl bg-[#0f172a] border border-red-500/40 p-6 space-y-4 shadow-2xl animate-in zoom-in-95 duration-150">
+            <div className="w-full max-w-md rounded-2xl bg-[#0f172a] border border-red-500/40 p-6 space-y-4 shadow-2xl">
               <div className="flex items-center gap-2.5 text-red-400">
                 <AlertOctagon className="w-5 h-5 shrink-0" />
-                <h3 className="text-sm font-bold text-slate-100">Confirm Ticket Deletion</h3>
+                <h3 className="text-base font-bold text-slate-100">Confirm Ticket Deletion</h3>
               </div>
 
-              <p className="text-xs text-slate-300 leading-relaxed">
-                This action is <strong className="text-red-400">permanent and irreversible</strong>. It will permanently purge complaint <span className="font-mono font-bold text-cyan-300">{complaint.complaintId}</span> and all linked binary attachments from MongoDB, and create an audit log entry.
+              <p className="text-sm text-slate-200 leading-relaxed">
+                This action is <strong className="text-red-300">permanent and irreversible</strong>. It will delete complaint{' '}
+                <span className="font-mono font-bold text-cyan-300">{complaint.complaintId}</span> and linked attachments.
               </p>
 
-              <div className="space-y-1.5 text-xs">
-                <label className="block text-slate-400">
-                  Please type <span className="font-mono font-bold text-slate-200 select-all">{complaint.complaintId}</span> to confirm:
+              <div className="space-y-1.5 text-sm">
+                <label className="block text-slate-300">
+                  Type <span className="font-mono font-bold text-slate-100 select-all">{complaint.complaintId}</span> to confirm:
                 </label>
                 <input
                   type="text"
                   value={deleteConfirmId}
                   onChange={(e) => setDeleteConfirmId(e.target.value)}
                   placeholder={complaint.complaintId}
-                  className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-slate-100 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-red-500"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-slate-100 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
                 />
               </div>
 
               {deleteError && (
-                <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/30 text-red-300 text-xs">
+                <div role="alert" className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/30 text-red-200 text-xs">
                   {deleteError}
                 </div>
               )}
@@ -445,7 +520,7 @@ export default function ComplaintDetailDrawer({
                   type="button"
                   onClick={() => setShowDeleteModal(false)}
                   disabled={deleting}
-                  className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-semibold"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 text-sm font-semibold"
                 >
                   Cancel
                 </button>
@@ -453,9 +528,9 @@ export default function ComplaintDetailDrawer({
                   type="button"
                   onClick={handleDeleteTicket}
                   disabled={deleteConfirmId.trim() !== complaint.complaintId || deleting}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs shadow-lg shadow-red-600/30 transition-all cursor-pointer"
+                  className="min-h-[44px] flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-sm transition-all cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-4 h-4" />
                   <span>{deleting ? 'Deleting...' : 'Permanently Delete'}</span>
                 </button>
               </div>

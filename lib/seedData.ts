@@ -87,9 +87,9 @@ export async function runDatabaseSeed() {
       low: 72,
     },
     helpline: [
-      { name: 'Security Main Gate', role: 'Security Desk', phone: '+91 00000 00000' },
-      { name: 'Lift AMC Supervisor', role: 'Emergency Escalation', phone: '+91 00000 00000' },
-      { name: 'Electrician Helpdesk', role: 'Electrical Services', phone: '+91 00000 00000' },
+      { name: 'Security Main Gate', role: 'Security Desk', phone: '' },
+      { name: 'Lift AMC Supervisor', role: 'Emergency Escalation', phone: '' },
+      { name: 'Electrician Helpdesk', role: 'Electrical Services', phone: '' },
     ],
   };
 

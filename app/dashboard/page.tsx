@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import dynamic from 'next/dynamic';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { IComplaint, IDigest, ComplaintStatus } from '@/types';
 import DailyDigestCard from '@/components/dashboard/DailyDigestCard';
@@ -10,9 +9,10 @@ import PriorityQueueTable from '@/components/dashboard/PriorityQueueTable';
 import ComplaintDetailDrawer from '@/components/dashboard/ComplaintDetailDrawer';
 import ResolvedTicketsTab from '@/components/dashboard/ResolvedTicketsTab';
 import InsightsCharts from '@/components/dashboard/InsightsCharts';
+import AuditTrailTab from '@/components/dashboard/AuditTrailTab';
+import SocietyMap from '@/components/3d/SocietyMap';
 import GuidedTour from '@/components/dashboard/GuidedTour';
 import {
-  LayoutDashboard,
   Kanban,
   TableProperties,
   BarChart3,
@@ -24,24 +24,13 @@ import {
   AlertTriangle,
   RotateCcw,
   CheckCircle2,
-  TrendingUp,
-  Wrench,
   Layers,
   Droplets,
-  Timer,
   MessageSquare,
+  History,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
-
-// Dynamically import 3D Society Map with ssr: false
-const SocietyMap = dynamic(() => import('@/components/3d/SocietyMap'), {
-  ssr: false,
-  loading: () => (
-    <div className="h-72 rounded-2xl glass-panel flex items-center justify-center text-slate-500 text-xs">
-      Initializing 3D Society Digital Twin...
-    </div>
-  ),
-});
 
 interface UndoToastState {
   complaintId: string;
@@ -64,45 +53,24 @@ export default function DashboardPage() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const [digest, setDigest] = useState<IDigest | null>(null);
   const [dataLoading, setDataLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'queue' | 'kanban' | 'insights' | 'resolved'>('kanban');
+  const [activeTab, setActiveTab] = useState<'queue' | 'kanban' | 'insights' | 'resolved' | 'audit'>('kanban');
 
   // Filter & Drawer state
   const [selectedWing, setSelectedWing] = useState<string | null>(null);
   const [activeDrawerComplaint, setActiveDrawerComplaint] = useState<IComplaint | null>(null);
 
+  // Error toast (for optimistic rollback feedback)
+  const [errorToast, setErrorToast] = useState<string | null>(null);
+  const showErrorToast = useCallback((msg: string) => {
+    setErrorToast(msg);
+    window.setTimeout(() => setErrorToast((prev) => (prev === msg ? null : prev)), 5000);
+  }, []);
+
   // Undo Toast state (8-second countdown)
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
   const undoTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  useEffect(() => {
-    // Verify session
-    fetch('/api/auth/me')
-      .then((res) => {
-        if (!res.ok) throw new Error('Not logged in');
-        return res.json();
-      })
-      .then((data) => {
-        if (data.user) {
-          setCurrentUser(data.user);
-          loadDashboardData();
-        } else {
-          router.push('/login');
-        }
-      })
-      .catch(() => {
-        router.push('/login');
-      })
-      .finally(() => setAuthLoading(false));
-  }, [router]);
-
-  // Clean up timer on unmount
-  useEffect(() => {
-    return () => {
-      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
-    };
-  }, []);
-
-  const loadDashboardData = async () => {
+  const loadDashboardData = useCallback(async () => {
     try {
       setDataLoading(true);
 
@@ -127,10 +95,39 @@ export default function DashboardPage() {
       }
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
+      showErrorToast('Could not refresh dashboard data. Please check your connection.');
     } finally {
       setDataLoading(false);
     }
-  };
+  }, [includeArchived, showErrorToast]);
+
+  useEffect(() => {
+    // Verify session
+    fetch('/api/auth/me')
+      .then((res) => {
+        if (!res.ok) throw new Error('Not logged in');
+        return res.json();
+      })
+      .then((data) => {
+        if (data.user) {
+          setCurrentUser(data.user);
+          void loadDashboardData();
+        } else {
+          router.push('/login');
+        }
+      })
+      .catch(() => {
+        router.push('/login');
+      })
+      .finally(() => setAuthLoading(false));
+  }, [router, loadDashboardData]);
+
+  // Clean up timer on unmount
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
+    };
+  }, []);
 
   // Re-fetch resolved tickets when includeArchived toggles
   useEffect(() => {
@@ -250,8 +247,18 @@ export default function DashboardPage() {
       });
     } catch (err) {
       console.error('Quick action error:', err);
-      // Roll back
-      loadDashboardData();
+      // Roll back optimistic state and notify user
+      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
+      setUndoToast(null);
+      setComplaints((prev) =>
+        isResolved
+          ? [existing, ...prev.filter((c) => c.complaintId !== complaintId)]
+          : prev.map((c) => (c.complaintId === complaintId ? existing : c))
+      );
+      if (isResolved) {
+        setResolvedComplaints((prev) => prev.filter((c) => c.complaintId !== complaintId));
+      }
+      showErrorToast(`Could not update ${complaintId}. Reverted to previous status.`);
     }
   };
 
@@ -296,8 +303,18 @@ export default function DashboardPage() {
       }
     } catch (err) {
       console.error('Kanban status error:', err);
-      // Roll back
-      loadDashboardData();
+      // Roll back optimistic Kanban move and show toast
+      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
+      setUndoToast(null);
+      setComplaints((prev) =>
+        isResolved
+          ? [existing, ...prev.filter((c) => c.complaintId !== complaintId)]
+          : prev.map((c) => (c.complaintId === complaintId ? existing : c))
+      );
+      if (isResolved) {
+        setResolvedComplaints((prev) => prev.filter((c) => c.complaintId !== complaintId));
+      }
+      showErrorToast(`Could not move ${complaintId} to ${nextStatus.replace('_', ' ')}. Reverted.`);
     }
   };
 
@@ -574,7 +591,7 @@ export default function DashboardPage() {
               AI Triage Accuracy
             </span>
             <span className="text-[10px] text-emerald-300 font-mono bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-              Zero Hallucinations
+              Tracked
             </span>
           </div>
 
@@ -660,14 +677,27 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={() => setActiveTab('insights')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`min-h-[44px] sm:min-h-[38px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'insights'
                 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 shadow-md shadow-amber-500/10'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
             }`}
           >
             <BarChart3 className="w-4 h-4" />
-            <span>Insights & Hotspots</span>
+            <span>Insights &amp; Hotspots</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('audit')}
+            className={`min-h-[44px] sm:min-h-[38px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'audit'
+                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+            }`}
+          >
+            <History className="w-4 h-4" />
+            <span>AI Overrides</span>
           </button>
         </div>
 
@@ -686,6 +716,7 @@ export default function DashboardPage() {
       {activeTab === 'kanban' && (
         <KanbanBoard
           complaints={displayedComplaints}
+          loading={dataLoading}
           onSelectComplaint={(c) => setActiveDrawerComplaint(c)}
           onUpdateStatus={handleUpdateStatus}
         />
@@ -711,6 +742,8 @@ export default function DashboardPage() {
       )}
 
       {activeTab === 'insights' && <InsightsCharts complaints={complaints} />}
+
+      {activeTab === 'audit' && <AuditTrailTab />}
 
       {/* Slide-over Complaint Detail Drawer */}
       <ComplaintDetailDrawer
@@ -747,6 +780,25 @@ export default function DashboardPage() {
           }
         }}
       />
+
+      {/* Error Toast for Optimistic Rollbacks */}
+      {errorToast && (
+        <div
+          role="alert"
+          className="fixed bottom-6 left-6 z-50 p-4 rounded-2xl bg-red-950/95 border border-red-500/50 shadow-2xl flex items-center gap-3 text-sm text-red-100"
+        >
+          <AlertTriangle className="w-5 h-5 text-red-400 shrink-0" aria-hidden="true" />
+          <span>{errorToast}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setErrorToast(null)}
+            className="p-1 rounded hover:bg-white/10 text-red-200 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* 6.5 Floating 8-Second Undo Toast */}
       {undoToast && (
