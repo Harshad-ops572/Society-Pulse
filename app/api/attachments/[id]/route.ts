@@ -21,12 +21,22 @@ export async function GET(
       return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
     }
 
-    // Set immutable caching headers
+    // Allowlist safe image content types so stored attachments can never be served as executable content
+    const SAFE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    const contentType = SAFE_IMAGE_TYPES.has(attachment.contentType)
+      ? attachment.contentType
+      : 'application/octet-stream';
+
+    // Set immutable caching & hardening headers
     const headers = new Headers();
-    headers.set('Content-Type', attachment.contentType || 'image/webp');
+    headers.set('Content-Type', contentType);
     headers.set('Content-Length', attachment.size.toString());
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
     headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set(
+      'Content-Disposition',
+      contentType === 'application/octet-stream' ? 'attachment' : 'inline'
+    );
 
     const rawData = attachment.data as unknown;
     let bodyBytes: Uint8Array;

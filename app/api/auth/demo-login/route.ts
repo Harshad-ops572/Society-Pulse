@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { signToken, setAuthCookie } from '@/lib/auth';
-import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { checkRateLimitDurable, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
     const ip = getClientIp(req);
-    const rl = checkRateLimit('demo-login', ip, 15, 60 * 1000);
+    const rl = await checkRateLimitDurable('demo-login', ip, 15, 60 * 1000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: 'Too many demo login requests. Please wait a minute.' },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        rl,
+        'Too many demo login requests. Please wait a minute.'
       );
     }
 

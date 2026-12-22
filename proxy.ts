@@ -18,7 +18,7 @@ function parseJwtPayload(token: string): { userId?: string; role?: string; exp?:
   }
 }
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   // Security Headers applied to all responses

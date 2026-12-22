@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getComplaintByReadableId, updateComplaint } from '@/lib/dataStore';
+import { readJsonBody } from '@/lib/http';
 import { residentCommentSchema } from '@/lib/validators';
 
 export async function POST(
@@ -13,8 +14,9 @@ export async function POST(
       return NextResponse.json({ error: 'Complaint not found' }, { status: 404 });
     }
 
-    const body = await req.json();
-    const parsed = residentCommentSchema.safeParse(body);
+    const bodyResult = await readJsonBody(req, 8 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = residentCommentSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: 'Invalid comment input', details: parsed.error.issues },

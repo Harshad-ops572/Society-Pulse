@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { getComplaintByReadableId, updateComplaint } from '@/lib/dataStore';
+import { escalateSafetyRisk } from '@/lib/notifications';
 import { complaintUpdateSchema } from '@/lib/validators';
-import { getSessionFromRequest, requireRole } from '@/lib/auth';
+import { getSessionFromRequest, maskPhoneNumber, requireRole } from '@/lib/auth';
+import { readJsonBody } from '@/lib/http';
 import { ComplaintStatus, IComplaint, TimelineEvent } from '@/types';
 import ComplaintModel from '@/models/Complaint';
 import AuditLogModel from '@/models/AuditLog';
@@ -29,9 +31,7 @@ export async function GET(
       outputComplaint.phone = '';
       outputComplaint.internalNotes = [];
     } else if (session.role === 'demo') {
-      outputComplaint.phone = complaint.phone
-        ? complaint.phone.replace(/(\d{4,6})(\d{4})$/, '••••••$2')
-        : '';
+      outputComplaint.phone = maskPhoneNumber(complaint.phone);
     }
 
     return NextResponse.json({ success: true, complaint: outputComplaint });
@@ -57,8 +57,9 @@ export async function PATCH(
       return NextResponse.json({ error: 'Complaint not found' }, { status: 404 });
     }
 
-    const body = await req.json();
-    const parsed = complaintUpdateSchema.safeParse(body);
+    const bodyResult = await readJsonBody(req, 16 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = complaintUpdateSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: 'Invalid update parameters', details: parsed.error.issues },
@@ -181,7 +182,55 @@ export async function PATCH(
     updates.timeline = updatedTimeline;
     updates.internalNotes = updatedInternalNotes;
 
-    const saved = await updateComplaint(complaint.complaintId, updates);
+    let saved = await updateComplaint(complaint.complaintId, updates);
+
+    // Trigger idempotent safety escalation if upgraded to critical or reopened as critical/safety risk
+    if (
+      saved &&
+      (saved.urgency === 'critical' || saved.isSafetyRisk) &&
+      saved.status !== 'resolved' &&
+      saved.status !== 'rejected' &&
+      !saved.escalatedAt &&
+      !saved.safetyEscalated &&
+      ((urgency === 'critical' && complaint.urgency !== 'critical') || status === 'reopened')
+    ) {
+      try {
+        const escalationOutcome = await escalateSafetyRisk({
+          complaintId: saved.complaintId,
+          summary: saved.summary,
+          category: saved.category,
+          urgency: saved.urgency,
+          urgencyScore: saved.urgencyScore,
+          wing: saved.wing,
+          flatNumber: saved.flatNumber,
+          urgencyReason:
+            status === 'reopened'
+              ? `Critical/safety ticket reopened by ${actorName || session.name}`
+              : `Urgency escalated to CRITICAL by ${actorName || session.name}`,
+          isSafetyRisk: Boolean(saved.isSafetyRisk),
+          safetyEscalated: saved.safetyEscalated,
+          escalatedAt: saved.escalatedAt,
+        });
+        if (escalationOutcome.escalated) {
+          const withEscalation = await updateComplaint(saved.complaintId, {
+            safetyEscalated: true,
+            escalatedAt: escalationOutcome.escalatedAt || new Date(),
+            timeline: [
+              ...(saved.timeline || []),
+              {
+                status: saved.status,
+                note: escalationOutcome.note,
+                by: 'Safety Escalation Router',
+                at: new Date(),
+              },
+            ],
+          });
+          if (withEscalation) saved = withEscalation;
+        }
+      } catch (escErr) {
+        console.error(`PATCH safety escalation failed for ${saved.complaintId}:`, escErr);
+      }
+    }
 
     // Record AI override in AuditLog for committee accountability
     if (overrideChanges.length > 0) {

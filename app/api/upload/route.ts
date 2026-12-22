@@ -1,8 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import AttachmentModel from '@/models/Attachment';
+import { checkRateLimitDurable, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
+import crypto from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
+
+const ALLOWED_IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
 
 // Check magic bytes to securely verify genuine image formats
 function detectImageType(buffer: Buffer): string | null {
@@ -41,6 +49,25 @@ function detectImageType(buffer: Buffer): string | null {
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const rl = await checkRateLimitDurable('upload', ip, 20, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(
+        rl,
+        'Too many image uploads. Please wait a few minutes before uploading again.'
+      );
+    }
+
+    const MAX_SIZE = 1024 * 1024; // 1 MB
+    const declaredLength = Number(req.headers.get('content-length') || '0');
+    // Allow minor multipart overhead while rejecting obviously oversized uploads early
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_SIZE + 64 * 1024) {
+      return NextResponse.json(
+        { error: 'Image size exceeds maximum allowed limit of 1MB' },
+        { status: 413 }
+      );
+    }
+
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
 
@@ -52,7 +79,6 @@ export async function POST(req: NextRequest) {
     const buffer = Buffer.from(bytes);
 
     // 1. Enforce strict 1MB size limit
-    const MAX_SIZE = 1024 * 1024; // 1 MB
     if (buffer.length > MAX_SIZE) {
       return NextResponse.json(
         { error: 'Image size exceeds maximum allowed limit of 1MB' },
@@ -69,7 +95,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const safeFilename = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
+    // Force extension from verified magic bytes so client-supplied extensions (.html/.svg/.js) are never used
+    const ext = ALLOWED_IMAGE_EXTENSIONS[detectedType] || '.bin';
+    const safeFilename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
 
     // 3. Save into MongoDB Attachment collection
     try {

@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { getSessionFromRequest } from '@/lib/auth';
 import { getLatestDigest, saveDigest } from '@/lib/dataStore';
 import { getActiveComplaints, ACTIVE_STATUSES } from '@/lib/data/complaints';
 import { generateDailyDigest } from '@/lib/ai';
@@ -9,8 +10,13 @@ import { connectDB } from '@/lib/db';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     await connectDB();
 
     // Lazy, throttled SLA escalation (runs at most once per 30 minutes per instance)

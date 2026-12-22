@@ -1,6 +1,8 @@
 import { IComplaint } from '@/types';
 import { connectDB } from '@/lib/db';
 import AuditLogModel from '@/models/AuditLog';
+import ComplaintModel from '@/models/Complaint';
+import { updateComplaint } from '@/lib/dataStore';
 
 export interface SafetyEscalationPayload {
   complaintId: string;
@@ -66,13 +68,17 @@ const DEFAULT_CHANNELS: SafetyNotificationChannel[] = [webhookChannel, emailStub
 
 export interface SafetyEscalationResult {
   escalated: boolean;
+  skipped?: boolean;
   deliveredChannels: string[];
   note: string;
+  escalatedAt?: Date;
 }
 
 /**
  * Immediate safety-escalation path for critical or safety-hazard complaints.
  * Does not wait for the daily digest cron.
+ * Idempotent: uses `escalatedAt` / `safetyEscalated` (and an atomic MongoDB
+ * claim when connected) so the same ticket is never escalated twice.
  */
 export async function escalateSafetyRisk(
   complaint: Pick<
@@ -86,9 +92,72 @@ export async function escalateSafetyRisk(
     | 'flatNumber'
     | 'urgencyReason'
     | 'isSafetyRisk'
+    | 'safetyEscalated'
+    | 'escalatedAt'
   >,
   channels: SafetyNotificationChannel[] = DEFAULT_CHANNELS
 ): Promise<SafetyEscalationResult> {
+  if (complaint.escalatedAt || complaint.safetyEscalated) {
+    return {
+      escalated: false,
+      skipped: true,
+      deliveredChannels: [],
+      note: 'Safety escalation already recorded for this ticket.',
+    };
+  }
+
+  const now = new Date();
+  let conn: Awaited<ReturnType<typeof connectDB>> = null;
+  try {
+    conn = await connectDB();
+  } catch (err) {
+    console.error('Safety escalation DB check failed:', err);
+  }
+
+  if (conn) {
+    try {
+      const claimed = await ComplaintModel.findOneAndUpdate(
+        {
+          complaintId: complaint.complaintId,
+          escalatedAt: null,
+          safetyEscalated: { $ne: true },
+        },
+        {
+          $set: {
+            escalatedAt: now,
+            safetyEscalated: true,
+          },
+        },
+        { returnDocument: 'after' }
+      ).lean();
+
+      if (!claimed) {
+        const existing = await ComplaintModel.findOne({ complaintId: complaint.complaintId })
+          .select('escalatedAt safetyEscalated')
+          .lean();
+        if (existing) {
+          return {
+            escalated: false,
+            skipped: true,
+            deliveredChannels: [],
+            note: 'Safety escalation already recorded for this ticket.',
+          };
+        }
+      }
+    } catch (err) {
+      console.error('Failed to atomically claim safety escalation:', err);
+    }
+  } else {
+    try {
+      await updateComplaint(complaint.complaintId, {
+        escalatedAt: now,
+        safetyEscalated: true,
+      });
+    } catch (err) {
+      console.error('Failed to persist fallback safety escalation marker:', err);
+    }
+  }
+
   const payload: SafetyEscalationPayload = {
     complaintId: complaint.complaintId,
     summary: complaint.summary,
@@ -99,13 +168,17 @@ export async function escalateSafetyRisk(
     flatNumber: complaint.flatNumber,
     reason: complaint.urgencyReason || 'Safety hazard or critical urgency detected',
     isSafetyRisk: complaint.isSafetyRisk,
-    reportedAt: new Date().toISOString(),
+    reportedAt: now.toISOString(),
   };
 
   const deliveredChannels: string[] = [];
   for (const channel of channels) {
-    const ok = await channel.send(payload);
-    if (ok) deliveredChannels.push(channel.name);
+    try {
+      const ok = await channel.send(payload);
+      if (ok) deliveredChannels.push(channel.name);
+    } catch (err) {
+      console.error(`Safety notification channel "${channel.name}" threw:`, err);
+    }
   }
 
   const note =
@@ -114,7 +187,6 @@ export async function escalateSafetyRisk(
       : 'Safety hazard flagged immediately for committee attention (no external webhook/email configured yet).';
 
   try {
-    const conn = await connectDB();
     if (conn) {
       await AuditLogModel.create({
         action: 'safety_escalation',
@@ -133,7 +205,9 @@ export async function escalateSafetyRisk(
 
   return {
     escalated: true,
+    skipped: false,
     deliveredChannels,
     note,
+    escalatedAt: now,
   };
 }

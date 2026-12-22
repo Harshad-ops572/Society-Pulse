@@ -2,18 +2,13 @@
 
 import React, { useState } from 'react';
 import { IComplaint } from '@/types';
-import { formatDate, getUrgencyBadgeStyle } from '@/lib/utils';
+import { formatDate } from '@/lib/utils';
 import {
   CheckCircle2,
   Search,
-  Filter,
   RotateCcw,
-  Star,
   Clock,
-  Calendar,
-  Layers,
   Archive,
-  ChevronRight,
   ThumbsUp,
   ThumbsDown,
 } from 'lucide-react';

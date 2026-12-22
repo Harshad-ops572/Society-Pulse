@@ -13,7 +13,8 @@ import { escalateSafetyRisk } from '@/lib/notifications';
 import { complaintSubmitSchema } from '@/lib/validators';
 import { generateComplaintId } from '@/lib/utils';
 import { getSessionFromRequest, maskPhoneNumber } from '@/lib/auth';
-import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { readJsonBody } from '@/lib/http';
+import { checkRateLimitDurable, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 import ComplaintModel from '@/models/Complaint';
 import { IComplaint, UrgencyLevel } from '@/types';
 
@@ -23,18 +24,20 @@ const idempotencyMap = new Map<string, { complaint: IComplaint; createdAt: numbe
 export async function POST(req: NextRequest) {
   try {
     const ip = getClientIp(req);
-    const rl = checkRateLimit('complaints_submit', ip, 15, 10 * 60 * 1000);
+    const rl = await checkRateLimitDurable('complaints_submit', ip, 15, 10 * 60 * 1000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: 'Too many submissions. Please wait a few minutes before submitting again.' },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        rl,
+        'Too many submissions. Please wait a few minutes before submitting again.'
       );
     }
 
-    const body = await req.json();
+    const bodyResult = await readJsonBody(req, 32 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const body = bodyResult.data as Record<string, unknown>;
 
     // Spam honeypot protection
-    if (body.honeypot && body.honeypot.trim() !== '') {
+    if (typeof body.honeypot === 'string' && body.honeypot.trim() !== '') {
       return NextResponse.json({ error: 'Spam detected' }, { status: 400 });
     }
 
@@ -160,6 +163,25 @@ export async function POST(req: NextRequest) {
           updates.urgencyScore = Math.max(parent.urgencyScore, 95);
         }
         await updateComplaint(parent.complaintId, updates);
+        if (triageResult.isSafetyRisk && !parent.isSafetyRisk && !parent.escalatedAt && !parent.safetyEscalated) {
+          try {
+            await escalateSafetyRisk({
+              complaintId: parent.complaintId,
+              summary: parent.summary,
+              category: parent.category,
+              urgency: 'critical',
+              urgencyScore: Math.max(parent.urgencyScore, 95),
+              wing: parent.wing,
+              flatNumber: parent.flatNumber,
+              urgencyReason: `Duplicate report flagged safety hazard: ${triageResult.urgencyReason || 'Safety risk'}`,
+              isSafetyRisk: true,
+              safetyEscalated: parent.safetyEscalated,
+              escalatedAt: parent.escalatedAt,
+            });
+          } catch (escErr) {
+            console.error(`Parent safety escalation failed for ${parent.complaintId}:`, escErr);
+          }
+        }
       }
     }
 
@@ -170,22 +192,8 @@ export async function POST(req: NextRequest) {
       triageResult.isSafetyRisk || triageResult.urgency === 'critical'
     );
 
-    const escalationOutcome = shouldEscalateSafety
-      ? await escalateSafetyRisk({
-          complaintId,
-          summary: triageResult.summary || text.slice(0, 50),
-          category: finalCategory,
-          urgency: triageResult.urgency || 'critical',
-          urgencyScore: triageResult.urgencyScore || 95,
-          wing,
-          flatNumber,
-          urgencyReason: triageResult.urgencyReason || 'Safety hazard detected',
-          isSafetyRisk: Boolean(triageResult.isSafetyRisk),
-        })
-      : null;
-
-    // 6. Create Complaint
-    const newComplaint = await createComplaint({
+    // 6. Create Complaint first so atomic safety-escalation claim finds the saved document
+    let newComplaint = await createComplaint({
       complaintId,
       originalText: text,
       translatedText: triageResult.translatedText || text,
@@ -211,7 +219,8 @@ export async function POST(req: NextRequest) {
       needsManualTriage,
       aiConfidence: typeof triageResult.confidence === 'number' ? triageResult.confidence : null,
       aiSource: triageResult.aiSource || 'heuristic',
-      safetyEscalated: Boolean(escalationOutcome?.escalated),
+      safetyEscalated: false,
+      escalatedAt: null,
       aiOverridden: isResidentOverride,
       originalAiCategory: isResidentOverride ? triageResult.category : undefined,
       overriddenBy: isResidentOverride ? 'Resident Confirmation' : undefined,
@@ -223,15 +232,50 @@ export async function POST(req: NextRequest) {
             triageResult.aiSource === 'heuristic'
               ? 'Rule-based triage, AI unavailable.'
               : `AI triaged as ${triageResult.urgency.toUpperCase()} (${finalCategory}).`
-          }${needsManualTriage ? ' Flagged for manual review.' : ''}${
-            escalationOutcome ? ` ${escalationOutcome.note}` : ''
-          }`,
+          }${needsManualTriage ? ' Flagged for manual review.' : ''}`,
           by: needsManualTriage ? 'Resident (Manual Review Needed)' : 'Resident & Triage Engine',
           at: new Date(),
         },
       ],
       internalNotes: [],
     });
+
+    // 6b. Trigger immediate idempotent safety escalation (never fails submission)
+    if (shouldEscalateSafety) {
+      try {
+        const escalationOutcome = await escalateSafetyRisk({
+          complaintId,
+          summary: newComplaint.summary,
+          category: finalCategory,
+          urgency: newComplaint.urgency,
+          urgencyScore: newComplaint.urgencyScore,
+          wing,
+          flatNumber,
+          urgencyReason: triageResult.urgencyReason || 'Safety hazard detected',
+          isSafetyRisk: Boolean(triageResult.isSafetyRisk),
+          safetyEscalated: newComplaint.safetyEscalated,
+          escalatedAt: newComplaint.escalatedAt,
+        });
+        if (escalationOutcome.escalated) {
+          const updated = await updateComplaint(complaintId, {
+            safetyEscalated: true,
+            escalatedAt: escalationOutcome.escalatedAt || new Date(),
+            timeline: [
+              ...(newComplaint.timeline || []),
+              {
+                status: newComplaint.status,
+                note: escalationOutcome.note,
+                by: 'Safety Escalation Router',
+                at: new Date(),
+              },
+            ],
+          });
+          if (updated) newComplaint = updated;
+        }
+      } catch (escErr) {
+        console.error('Complaint submission safety escalation failed:', escErr);
+      }
+    }
 
     if (idempotencyKey) {
       idempotencyMap.set(idempotencyKey, {

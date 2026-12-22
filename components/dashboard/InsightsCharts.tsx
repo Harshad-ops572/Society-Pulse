@@ -8,15 +8,13 @@ import {
   YAxis,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
   Cell,
   LineChart,
   Line,
   CartesianGrid,
 } from 'recharts';
 import { IComplaint } from '@/types';
-import { AlertTriangle, TrendingUp, CheckCircle, Flame, Building2 } from 'lucide-react';
+import { AlertTriangle, TrendingUp } from 'lucide-react';
 
 interface InsightsProps {
   complaints: IComplaint[];

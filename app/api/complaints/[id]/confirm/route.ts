@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getComplaintByReadableId, updateComplaint } from '@/lib/dataStore';
+import { escalateSafetyRisk } from '@/lib/notifications';
+import { readJsonBody } from '@/lib/http';
 import { residentConfirmSchema } from '@/lib/validators';
-import { ComplaintStatus, TimelineEvent } from '@/types';
+import { ComplaintStatus, TimelineEvent, UrgencyLevel } from '@/types';
 
 export async function POST(
   req: NextRequest,
@@ -14,8 +16,9 @@ export async function POST(
       return NextResponse.json({ error: 'Complaint not found' }, { status: 404 });
     }
 
-    const body = await req.json();
-    const parsed = residentConfirmSchema.safeParse(body);
+    const bodyResult = await readJsonBody(req, 8 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = residentConfirmSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: 'Invalid confirmation payload', details: parsed.error.issues },
@@ -55,15 +58,60 @@ export async function POST(
         at: new Date(),
       });
 
-      // Elevate urgency score if low
-      const newScore = Math.max(complaint.urgencyScore, 75);
-      const updated = await updateComplaint(complaint.complaintId, {
+      // Elevate urgency if below high, without ever downgrading critical/safety tickets
+      const newUrgency: UrgencyLevel =
+        complaint.urgency === 'critical' || complaint.isSafetyRisk ? 'critical' : 'high';
+      const newScore = Math.max(complaint.urgencyScore, newUrgency === 'critical' ? 90 : 75);
+      let updated = await updateComplaint(complaint.complaintId, {
         status: newStatus,
         residentConfirmed: false,
-        urgency: 'high',
+        resolvedAt: null,
+        archivedAt: null,
+        urgency: newUrgency,
         urgencyScore: newScore,
         timeline,
       });
+
+      if (
+        updated &&
+        (newUrgency === 'critical' || complaint.isSafetyRisk) &&
+        !updated.escalatedAt &&
+        !updated.safetyEscalated
+      ) {
+        try {
+          const escalationOutcome = await escalateSafetyRisk({
+            complaintId: updated.complaintId,
+            summary: updated.summary,
+            category: updated.category,
+            urgency: newUrgency,
+            urgencyScore: newScore,
+            wing: updated.wing,
+            flatNumber: updated.flatNumber,
+            urgencyReason: `Resident reopened critical/safety ticket: ${feedback || 'Issue persists'}`,
+            isSafetyRisk: Boolean(updated.isSafetyRisk),
+            safetyEscalated: updated.safetyEscalated,
+            escalatedAt: updated.escalatedAt,
+          });
+          if (escalationOutcome.escalated) {
+            const withEscalation = await updateComplaint(updated.complaintId, {
+              safetyEscalated: true,
+              escalatedAt: escalationOutcome.escalatedAt || new Date(),
+              timeline: [
+                ...(updated.timeline || []),
+                {
+                  status: updated.status,
+                  note: escalationOutcome.note,
+                  by: 'Safety Escalation Router',
+                  at: new Date(),
+                },
+              ],
+            });
+            if (withEscalation) updated = withEscalation;
+          }
+        } catch (escErr) {
+          console.error(`Reopen safety escalation failed for ${complaint.complaintId}:`, escErr);
+        }
+      }
 
       return NextResponse.json({
         success: true,

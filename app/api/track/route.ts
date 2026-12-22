@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getComplaintByReadableId } from '@/lib/dataStore';
-import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { checkRateLimitDurable, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 
 export async function GET(req: NextRequest) {
   try {
     const ip = getClientIp(req);
-    const rl = checkRateLimit('track', ip, 30, 60 * 1000);
+    const rl = await checkRateLimitDurable('track', ip, 30, 60 * 1000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: 'Too many status lookups. Please wait a minute.' },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        rl,
+        'Too many status lookups. Please wait a minute.'
       );
     }
 

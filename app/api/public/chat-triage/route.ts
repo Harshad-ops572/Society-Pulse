@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { readJsonBody } from '@/lib/http';
+import { checkRateLimitDurable, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 import { parseWhatsAppExportDetailed, maskPhoneNumbers } from '@/lib/whatsappParser';
 import { triageChatMessages, UNKNOWN_WING } from '@/lib/chatTriage';
 import { z } from 'zod';
@@ -36,26 +37,18 @@ export async function POST(req: NextRequest) {
   try {
     // Keep strict IP rate limit (3 requests per minute) for public demo
     const ip = getClientIp(req);
-    const rate = checkRateLimit('public_chat_triage', ip, 3, 60 * 1000);
+    const rate = await checkRateLimitDurable('public_chat_triage', ip, 3, 60 * 1000);
     if (!rate.allowed) {
-      return NextResponse.json(
-        {
-          error: 'Rate limit exceeded. Live chat triage is limited to 3 requests per minute.',
-          remaining: 0,
-        },
-        {
-          status: 429,
-          headers: {
-            'Retry-After': '60',
-            'X-RateLimit-Limit': '3',
-            'X-RateLimit-Remaining': '0',
-          },
-        }
+      return rateLimitExceededResponse(
+        rate,
+        'Rate limit exceeded. Live chat triage is limited to 3 requests per minute.',
+        { 'X-RateLimit-Limit': '3' }
       );
     }
 
-    const body = await req.json().catch(() => ({}));
-    const parseResult = triageInputSchema.safeParse(body);
+    const bodyResult = await readJsonBody(req, 16 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parseResult = triageInputSchema.safeParse(bodyResult.data);
     if (!parseResult.success) {
       return NextResponse.json(
         {

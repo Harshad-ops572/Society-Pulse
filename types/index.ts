@@ -63,6 +63,7 @@ export interface IComplaint {
   aiConfidence?: number | null;
   aiSource?: 'gemini' | 'heuristic';
   safetyEscalated?: boolean;
+  escalatedAt?: Date | string | null;
   aiOverridden: boolean;
   originalAiCategory?: string | null;
   originalAiUrgency?: string | null;

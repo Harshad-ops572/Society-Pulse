@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 interface RateLimitRecord {
   count: number;
@@ -14,16 +14,50 @@ export interface RateLimitResult {
 
 const rateLimitStores = new Map<string, Map<string, RateLimitRecord>>();
 
+/**
+ * Resolves the client IP safely.
+ * Only trusts `x-forwarded-for` when running on Vercel (where the edge overwrites it),
+ * taking the first entry. Outside Vercel, ignores spoofable forwarding headers so
+ * clients cannot bypass rate limits by rotating headers.
+ */
 export function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) {
-    return forwarded.split(',')[0].trim();
-  }
-  const realIp = req.headers.get('x-real-ip');
-  if (realIp) {
-    return realIp.trim();
+  if (process.env.VERCEL) {
+    const forwarded = req.headers.get('x-forwarded-for');
+    if (forwarded) {
+      const first = forwarded.split(',')[0]?.trim();
+      if (first) return first;
+    }
+    const realIp = req.headers.get('x-real-ip')?.trim();
+    if (realIp) return realIp;
   }
   return '127.0.0.1';
+}
+
+/**
+ * Standard 429 response with both `Retry-After` header and `resetAt` / `retryAfter` JSON fields.
+ */
+export function rateLimitExceededResponse(
+  rl: RateLimitResult,
+  errorMessage: string,
+  extraHeaders?: Record<string, string>
+): NextResponse {
+  const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
+  return NextResponse.json(
+    {
+      error: errorMessage,
+      resetAt: rl.resetAt,
+      retryAfter,
+      remaining: 0,
+    },
+    {
+      status: 429,
+      headers: {
+        'Retry-After': String(retryAfter),
+        'X-RateLimit-Remaining': '0',
+        ...extraHeaders,
+      },
+    }
+  );
 }
 
 /**
@@ -96,6 +130,7 @@ export async function checkRateLimitDurable(
       body: JSON.stringify([
         ['INCR', key],
         ['EXPIRE', key, String(windowSec), 'NX'],
+        ['PTTL', key],
       ]),
     });
 
@@ -105,7 +140,8 @@ export async function checkRateLimitDurable(
 
     const data = (await res.json()) as Array<{ result?: number }>;
     const count = Number(data?.[0]?.result ?? 1);
-    const resetAt = Date.now() + windowMs;
+    const pttl = Number(data?.[2]?.result ?? -1);
+    const resetAt = Date.now() + (pttl > 0 ? pttl : windowMs);
     return {
       allowed: count <= maxRequests,
       remaining: Math.max(0, maxRequests - count),

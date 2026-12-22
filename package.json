@@ -12,7 +12,8 @@
     "test:misspellings": "tsx scripts/test-misspellings.ts",
     "test:whatsapp": "tsx scripts/test-whatsapp-parser.ts",
     "cleanup": "tsx scripts/cleanup.ts",
-    "verify:e2e": "tsx scripts/verify-e2e.ts"
+    "verify:e2e": "tsx scripts/verify-e2e.ts",
+    "verify:security": "tsx scripts/verify-security.ts"
   },
   "dependencies": {
     "@google/genai": "^2.24.0",

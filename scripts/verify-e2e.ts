@@ -71,12 +71,16 @@ async function runVerification() {
 
   // 6. Committee Auth Login
   console.log('\n6. Testing Committee Login (admin@society.org)...');
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  if (!adminPassword) {
+    throw new Error('SEED_ADMIN_PASSWORD environment variable is required to run verify-e2e.ts');
+  }
   const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: 'admin@society.org',
-      password: process.env.SEED_ADMIN_PASSWORD || 'test-admin-pass',
+      password: adminPassword,
     }),
   });
   const loginData = await loginRes.json();
@@ -107,7 +111,9 @@ async function runVerification() {
 
   // 8. Daily Digest API
   console.log('\n8. Testing 5-Minute Daily Digest API...');
-  const digestRes = await fetch(`${BASE_URL}/api/digest`);
+  const digestRes = await fetch(`${BASE_URL}/api/digest`, {
+    headers: { Cookie: authCookie || '' },
+  });
   const digestData = await digestRes.json();
   console.log(`   -> Date: ${digestData.digest.date}`);
   console.log(`   -> Headline: "${digestData.digest.summaryHeadline}"`);

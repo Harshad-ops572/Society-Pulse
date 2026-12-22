@@ -65,12 +65,16 @@ async function runLiveVerification() {
 
     // 2. Test Admin Login
     console.log('\n--- Checking Admin Login ---');
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+    if (!adminPassword) {
+      throw new Error('SEED_ADMIN_PASSWORD environment variable is required to run verify-live-app.ts');
+    }
     const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: 'admin@society.org',
-        password: 'AdminPassword123!',
+        password: adminPassword,
       }),
     });
 

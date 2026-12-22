@@ -1,4 +1,5 @@
 import { getAllComplaints, updateComplaint } from '@/lib/dataStore';
+import { escalateSafetyRisk } from '@/lib/notifications';
 import { TimelineEvent, UrgencyLevel } from '@/types';
 
 const LAZY_ESCALATION_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes
@@ -87,6 +88,31 @@ export async function runSlaEscalation(options: { force?: boolean } = {}): Promi
       urgencyScore: newScore,
       timeline,
     });
+
+    if (
+      newUrgency === 'critical' &&
+      c.urgency !== 'critical' &&
+      !c.escalatedAt &&
+      !c.safetyEscalated
+    ) {
+      try {
+        await escalateSafetyRisk({
+          complaintId: c.complaintId,
+          summary: c.summary,
+          category: c.category,
+          urgency: newUrgency,
+          urgencyScore: newScore,
+          wing: c.wing,
+          flatNumber: c.flatNumber,
+          urgencyReason: `SLA breached by ${hoursOverdue}h and escalated to CRITICAL`,
+          isSafetyRisk: Boolean(c.isSafetyRisk),
+          safetyEscalated: c.safetyEscalated,
+          escalatedAt: c.escalatedAt,
+        });
+      } catch (err) {
+        console.error('SLA breach safety escalation failed:', err);
+      }
+    }
 
     escalated.push({
       complaintId: c.complaintId,

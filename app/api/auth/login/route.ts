@@ -3,21 +3,23 @@ import bcrypt from 'bcryptjs';
 import { getUserByEmail } from '@/lib/dataStore';
 import { loginSchema } from '@/lib/validators';
 import { setAuthCookie, signToken } from '@/lib/auth';
-import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { readJsonBody } from '@/lib/http';
+import { checkRateLimitDurable, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 
 export async function POST(req: NextRequest) {
   try {
     const ip = getClientIp(req);
-    const rl = checkRateLimit('login', ip, 10, 60 * 1000);
-    if (!rl.allowed) {
-      return NextResponse.json(
-        { error: 'Too many login attempts. Please wait 60 seconds.' },
-        { status: 429 }
+    const ipRl = await checkRateLimitDurable('login_ip', ip, 10, 60 * 1000);
+    if (!ipRl.allowed) {
+      return rateLimitExceededResponse(
+        ipRl,
+        'Too many login attempts. Please wait before trying again.'
       );
     }
 
-    const body = await req.json();
-    const parsed = loginSchema.safeParse(body);
+    const bodyResult = await readJsonBody(req, 4 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = loginSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: 'Invalid input', details: parsed.error.issues },
@@ -26,7 +28,16 @@ export async function POST(req: NextRequest) {
     }
 
     const { email, password } = parsed.data;
-    const user = await getUserByEmail(email);
+    const normalizedEmail = email.trim().toLowerCase();
+    const emailRl = await checkRateLimitDurable('login_email', normalizedEmail, 5, 5 * 60 * 1000);
+    if (!emailRl.allowed) {
+      return rateLimitExceededResponse(
+        emailRl,
+        'Too many login attempts for this account. Please wait a few minutes.'
+      );
+    }
+
+    const user = await getUserByEmail(normalizedEmail);
     if (!user) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
     }

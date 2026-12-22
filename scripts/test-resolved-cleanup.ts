@@ -9,7 +9,6 @@ import {
   activeFilter,
   resolvedFilter,
   getActiveComplaints,
-  getResolvedComplaints,
   resolveComplaint,
   reopenComplaint,
   deleteComplaintsWithAttachments,
@@ -47,7 +46,7 @@ async function runTests() {
   // TEST 1: Resolving removes ticket from active queries but keeps in DB
   // ---------------------------------------------------------
   const test1Id = `TEST-RESOLVE-${Date.now()}`;
-  const test1Complaint = await ComplaintModel.create({
+  await ComplaintModel.create({
     complaintId: test1Id,
     originalText: 'Water leakage in corridor',
     translatedText: 'Water leakage in corridor',
@@ -251,7 +250,7 @@ async function runTests() {
   assert(attBefore !== null, 'Check 8.1: Attachment exists before delete', 'Attachment created in DB');
 
   // Delete complaint with attachments
-  const delResult = await deleteComplaintsWithAttachments(
+  await deleteComplaintsWithAttachments(
     { complaintId: deleteTestId },
     { name: 'Test Administrator', role: 'admin' },
     'Testing attachment cleanup',

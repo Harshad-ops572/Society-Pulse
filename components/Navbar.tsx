@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useLanguage } from './LanguageContext';
 import { useTheme } from './ThemeProvider';
 import {
@@ -24,6 +24,7 @@ export default function Navbar() {
   const { language, setLanguage, t } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [user, setUser] = useState<{ name: string; role: string } | null>(null);
 
@@ -48,9 +49,10 @@ export default function Navbar() {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
       setUser(null);
-      window.location.href = '/login';
+      router.push('/login');
+      router.refresh();
     } catch {
-      window.location.href = '/login';
+      router.push('/login');
     }
   };
 

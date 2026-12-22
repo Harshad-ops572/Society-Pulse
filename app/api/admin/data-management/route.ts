@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { requireRole } from '@/lib/auth';
-import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { readJsonBody } from '@/lib/http';
+import { checkRateLimitDurable, getClientIp, rateLimitExceededResponse } from '@/lib/rateLimit';
 import { connectDB } from '@/lib/db';
 import ComplaintModel from '@/models/Complaint';
 import AuditLogModel from '@/models/AuditLog';
@@ -103,11 +104,11 @@ export async function POST(req: NextRequest) {
 
     // B. Rate limit check (10 requests per minute)
     const ip = getClientIp(req);
-    const rl = checkRateLimit('admin-cleanup', ip, 10, 60 * 1000);
+    const rl = await checkRateLimitDurable('admin-cleanup', ip, 10, 60 * 1000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: 'Rate limit exceeded. Please wait a minute before running data operations.' },
-        { status: 429 }
+      return rateLimitExceededResponse(
+        rl,
+        'Rate limit exceeded. Please wait a minute before running data operations.'
       );
     }
 
@@ -116,8 +117,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Forbidden: Invalid request origin' }, { status: 403 });
     }
 
-    const body = await req.json();
-    const parsed = actionSchema.safeParse(body);
+    const bodyResult = await readJsonBody(req, 8 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = actionSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: 'Invalid cleanup request', details: parsed.error.issues },

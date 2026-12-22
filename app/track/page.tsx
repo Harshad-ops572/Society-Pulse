@@ -19,10 +19,8 @@ import {
   RotateCcw,
   Send,
   MessageSquare,
-  ShieldCheck,
   Building,
   User,
-  Calendar,
   Sparkles,
   MessageCircle,
 } from 'lucide-react';

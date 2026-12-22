@@ -1,9 +1,9 @@
 import jwt from 'jsonwebtoken';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import { getJwtSecret } from '@/lib/env';
 import { UserRole } from '@/types';
 
-const JWT_SECRET = process.env.NEXTAUTH_SECRET || 'societypulse-jwt-secret-key-32chars-min';
 const COOKIE_NAME = 'society_token';
 
 export interface TokenPayload {
@@ -14,12 +14,12 @@ export interface TokenPayload {
 }
 
 export function signToken(payload: TokenPayload): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: '7d' });
 }
 
 export function verifyToken(token: string): TokenPayload | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as TokenPayload;
+    return jwt.verify(token, getJwtSecret()) as TokenPayload;
   } catch {
     return null;
   }

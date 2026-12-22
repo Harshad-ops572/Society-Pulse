@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/auth';
+import { readJsonBody } from '@/lib/http';
 import { parseWhatsAppExportDetailed } from '@/lib/whatsappParser';
 import { triageChatMessages, UNKNOWN_WING } from '@/lib/chatTriage';
 import { connectDB } from '@/lib/db';
@@ -47,7 +48,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized. Committee login required.' }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => ({}));
+    const bodyResult = await readJsonBody(req, 256 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const body = bodyResult.data as { text?: unknown };
     const rawText = typeof body?.text === 'string' ? body.text : '';
 
     // 1. Strict 200 KB server-side byte limit checked BEFORE parsing

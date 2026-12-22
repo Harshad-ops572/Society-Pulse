@@ -1,17 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
+import { requireRole } from '@/lib/auth';
 import { runDatabaseSeed } from '@/lib/seedData';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
-    const session = getSessionFromRequest(req);
-    if (!session || session.role !== 'admin') {
-      return NextResponse.json(
-        { error: 'Unauthorized: Only administrators can reset demo data.' },
-        { status: 403 }
-      );
+    const auth = requireRole(req, ['admin']);
+    if (!auth.authorized || !auth.session) {
+      return auth.response!;
     }
 
     const result = await runDatabaseSeed();

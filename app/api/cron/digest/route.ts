@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllComplaints, saveDigest } from '@/lib/dataStore';
 import { generateDailyDigest } from '@/lib/ai';
+import { verifyCronRequest } from '@/lib/cronAuth';
 import { runSlaEscalation } from '@/lib/escalation';
 
 export async function GET(req: NextRequest) {
@@ -13,14 +14,9 @@ export async function POST(req: NextRequest) {
 
 async function handleDigestCron(req: NextRequest) {
   try {
-    const authHeader = req.headers.get('authorization');
-    const secret =
-      req.nextUrl.searchParams.get('secret') ||
-      (authHeader && authHeader.replace('Bearer ', ''));
-
-    const expectedSecret = process.env.CRON_SECRET || 'local-cron-secret-123';
-    if (secret !== expectedSecret) {
-      return NextResponse.json({ error: 'Unauthorized cron invocation' }, { status: 401 });
+    const auth = verifyCronRequest(req);
+    if (!auth.authorized) {
+      return auth.response!;
     }
 
     // Run SLA escalation before compiling the daily digest (compatible with Vercel Hobby daily cron limit)

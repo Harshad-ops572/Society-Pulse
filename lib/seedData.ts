@@ -1231,8 +1231,6 @@ export async function runDatabaseSeed() {
   const openList = complaints.filter((c) => c.status !== 'resolved' && c.status !== 'rejected');
   const criticalList = openList.filter((c) => c.urgency === 'critical');
   const highList = openList.filter((c) => c.urgency === 'high');
-  const medList = openList.filter((c) => c.urgency === 'medium');
-  const lowList = openList.filter((c) => c.urgency === 'low');
 
   const digestDoc = {
     date: todayStr,

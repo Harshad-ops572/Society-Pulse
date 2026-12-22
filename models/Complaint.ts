@@ -64,6 +64,7 @@ const ComplaintSchema = new Schema<ComplaintDocument>(
     aiConfidence: { type: Number, default: null },
     aiSource: { type: String, enum: ['gemini', 'heuristic'], default: 'heuristic' },
     safetyEscalated: { type: Boolean, default: false },
+    escalatedAt: { type: Date, default: null },
     aiOverridden: { type: Boolean, default: false },
     originalAiCategory: { type: String, default: null },
     originalAiUrgency: { type: String, default: null },

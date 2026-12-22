@@ -74,7 +74,7 @@ const maliciousPayloads = [
 ];
 
 for (const payload of maliciousPayloads) {
-  const parsed = complaintSubmitSchema.safeParse(payload);
+  complaintSubmitSchema.safeParse(payload);
   const flatHasDollar = payload.flatNumber.includes('$');
   const wingHasDollar = payload.wing.includes('$');
   assert(

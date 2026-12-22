@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/auth';
+import { readJsonBody } from '@/lib/http';
 import { connectDB } from '@/lib/db';
 import ComplaintModel from '@/models/Complaint';
 import { generateComplaintId } from '@/lib/utils';
 import { maskPhoneNumbers } from '@/lib/whatsappParser';
 import { heuristicTriage } from '@/lib/ai';
+import { escalateSafetyRisk } from '@/lib/notifications';
 import { z } from 'zod';
 import { ComplaintCategory, UrgencyLevel, ComplaintStatus, TimelineEvent } from '@/types';
 import mongoose from 'mongoose';
@@ -102,8 +104,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized. Committee login required.' }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => ({}));
-    const parsed = saveBatchSchema.safeParse(body);
+    const bodyResult = await readJsonBody(req, 512 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = saveBatchSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: 'Validation failed', details: parsed.error.issues },
@@ -232,6 +235,50 @@ export async function POST(req: NextRequest) {
 
       if (createdDoc) {
         createdIds.push(createdDoc.complaintId);
+
+        if ((isSafetyRisk || finalUrgency === 'critical') && status !== 'resolved') {
+          try {
+            const escalationOutcome = await escalateSafetyRisk({
+              complaintId: createdDoc.complaintId,
+              summary: createdDoc.summary,
+              category: createdDoc.category,
+              urgency: createdDoc.urgency,
+              urgencyScore: createdDoc.urgencyScore,
+              wing: createdDoc.wing,
+              flatNumber: createdDoc.flatNumber,
+              urgencyReason:
+                createdDoc.urgencyReason ||
+                'Critical or safety hazard detected during WhatsApp import',
+              isSafetyRisk: createdDoc.isSafetyRisk,
+              safetyEscalated: createdDoc.safetyEscalated,
+              escalatedAt: createdDoc.escalatedAt,
+            });
+            if (escalationOutcome.escalated) {
+              await ComplaintModel.updateOne(
+                { complaintId: createdDoc.complaintId },
+                {
+                  $set: {
+                    safetyEscalated: true,
+                    escalatedAt: escalationOutcome.escalatedAt || new Date(),
+                  },
+                  $push: {
+                    timeline: {
+                      status: createdDoc.status,
+                      note: escalationOutcome.note,
+                      by: 'Safety Escalation Router',
+                      at: new Date(),
+                    },
+                  },
+                }
+              );
+            }
+          } catch (escErr) {
+            console.error(
+              `WhatsApp import safety escalation failed for ${createdDoc.complaintId}:`,
+              escErr
+            );
+          }
+        }
       }
     }
 

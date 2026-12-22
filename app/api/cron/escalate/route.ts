@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
+import { verifyCronRequest } from '@/lib/cronAuth';
 import { runSlaEscalation } from '@/lib/escalation';
 
 export async function GET(req: NextRequest) {
@@ -12,17 +12,9 @@ export async function POST(req: NextRequest) {
 
 async function handleEscalateCron(req: NextRequest) {
   try {
-    const authHeader = req.headers.get('authorization');
-    const secret =
-      req.nextUrl.searchParams.get('secret') ||
-      (authHeader && authHeader.replace('Bearer ', ''));
-
-    const expectedSecret = process.env.CRON_SECRET || 'local-cron-secret-123';
-    const session = getSessionFromRequest(req);
-    const isAdmin = session?.role === 'admin';
-
-    if (secret !== expectedSecret && !isAdmin) {
-      return NextResponse.json({ error: 'Unauthorized cron invocation' }, { status: 401 });
+    const auth = verifyCronRequest(req, { allowAdminSession: true });
+    if (!auth.authorized) {
+      return auth.response!;
     }
 
     const result = await runSlaEscalation({ force: true });

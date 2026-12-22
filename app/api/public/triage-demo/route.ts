@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { triageComplaint, heuristicTriage } from '@/lib/ai';
+import { readJsonBody } from '@/lib/http';
 import { checkRateLimitDurable, getClientIp } from '@/lib/rateLimit';
 import { Language, translations } from '@/lib/i18n';
 
@@ -50,7 +51,9 @@ export async function POST(req: NextRequest) {
   let lang: Language = 'en';
 
   try {
-    const body = (await req.json().catch(() => ({}))) as { text?: unknown; lang?: unknown };
+    const bodyResult = await readJsonBody(req, 4 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const body = bodyResult.data as { text?: unknown; lang?: unknown };
     if (body.lang === 'hi' || body.lang === 'en') {
       lang = body.lang;
     }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/auth';
+import { readJsonBody } from '@/lib/http';
 import { connectDB } from '@/lib/db';
 import ComplaintModel from '@/models/Complaint';
 import { z } from 'zod';
@@ -23,8 +24,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
-    const parsed = undoSchema.safeParse(body);
+    const bodyResult = await readJsonBody(req, 4 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = undoSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid batch ID', details: parsed.error.issues }, { status: 400 });
     }

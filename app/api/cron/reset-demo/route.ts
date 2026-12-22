@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verifyCronRequest } from '@/lib/cronAuth';
 import { runDatabaseSeed } from '@/lib/seedData';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    const authHeader = req.headers.get('authorization');
-    const cronSecret = process.env.CRON_SECRET;
-
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized cron invocation' }, { status: 401 });
+    const auth = verifyCronRequest(req);
+    if (!auth.authorized) {
+      return auth.response!;
     }
 
     const result = await runDatabaseSeed();

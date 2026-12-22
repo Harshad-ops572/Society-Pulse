@@ -7,7 +7,6 @@ import {
   ArrowRight,
   ArrowLeft,
   X,
-  CheckCircle2,
   FileText,
   ListOrdered,
   Kanban,

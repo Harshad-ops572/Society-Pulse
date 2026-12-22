@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllComplaints } from '@/lib/dataStore';
-import { getSessionFromRequest } from '@/lib/auth';
+import { requireRole } from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
   try {
-    const session = getSessionFromRequest(req);
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    // Only admin and member committee accounts may export raw complaint data (demo blocked)
+    const auth = requireRole(req, ['admin', 'member']);
+    if (!auth.authorized || !auth.session) {
+      return auth.response!;
     }
 
     const complaints = await getAllComplaints();
@@ -35,7 +36,12 @@ export async function GET(req: NextRequest) {
 
     const escapeCsv = (str: string | number | boolean | null | undefined): string => {
       if (str === null || str === undefined) return '""';
-      const clean = String(str).replace(/"/g, '""');
+      let clean = String(str);
+      // Guard against CSV formula injection in spreadsheet apps
+      if (/^[=+\-@\t\r]/.test(clean)) {
+        clean = `'${clean}`;
+      }
+      clean = clean.replace(/"/g, '""');
       return `"${clean}"`;
     };
 

@@ -174,14 +174,21 @@ To connect SocietyPulse to a hosted cloud MongoDB database:
 
 ## 🔐 Environment Variables
 
-| Variable | Description | Default / Example |
-|---|---|---|
-| `MONGODB_URI` | MongoDB Atlas connection string | `mongodb+srv://...` (or blank for local fallback) |
-| `GEMINI_API_KEY` | Google Gemini API Key from Google AI Studio | `AIzaSy...` (or blank for heuristic engine) |
-| `NEXTAUTH_SECRET` | Secret key used to sign JWT session cookies | `random-32-char-string` |
-| `NEXTAUTH_URL` | Base canonical application URL | `http://localhost:3000` |
-| `BLOB_READ_WRITE_TOKEN` | Vercel Blob access token for cloud photo storage | `vercel_blob_rw_...` (or blank for `/uploads`) |
-| `CRON_SECRET` | Authorization secret for `/api/cron/*` routes | `local-cron-secret-123` |
+| Variable | Required in Prod | Description | Default / Example |
+|---|---|---|---|
+| `MONGODB_URI` | **Yes** | MongoDB Atlas connection string | `mongodb+srv://...` (local JSON fallback in dev only) |
+| `GEMINI_API_KEY` | No | Google Gemini API Key from Google AI Studio | `AIzaSy...` (or blank for heuristic engine) |
+| `NEXTAUTH_SECRET` | **Yes** (min 32 chars) | Secret key used to sign JWT session cookies. App fails closed if unset or <32 chars in production. | Generate: `openssl rand -base64 48` |
+| `NEXTAUTH_URL` | **Yes** | Base canonical application URL | `http://localhost:3000` |
+| `BLOB_READ_WRITE_TOKEN` | No | Vercel Blob access token for cloud photo storage | `vercel_blob_rw_...` (or blank for `/uploads`) |
+| `CRON_SECRET` | **Yes** | Authorization secret for `/api/cron/*` routes. Endpoints return `503` if unset. | Generate: `openssl rand -base64 48` |
+| `UPSTASH_REDIS_REST_URL` | No | Optional Upstash Redis REST URL for serverless-safe distributed rate limiting | `https://...upstash.io` (in-memory fallback if unset) |
+| `UPSTASH_REDIS_REST_TOKEN` | No | Optional Upstash Redis REST token paired with `UPSTASH_REDIS_REST_URL` | `AX...` |
+
+> **Generating production secrets:** Never reuse example strings. Generate distinct random secrets for `NEXTAUTH_SECRET` and `CRON_SECRET` with:
+> ```bash
+> openssl rand -base64 48
+> ```
 
 ---
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createUser, getAllUsers, getSettings, updateSettings } from '@/lib/dataStore';
-import { getSessionFromRequest } from '@/lib/auth';
+import { getSessionFromRequest, requireRole } from '@/lib/auth';
+import { readJsonBody } from '@/lib/http';
 import { createUserSchema, settingsUpdateSchema } from '@/lib/validators';
 import bcrypt from 'bcryptjs';
 
@@ -18,13 +19,14 @@ export async function GET(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const session = getSessionFromRequest(req);
-    if (!session || session.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized: Admin role required' }, { status: 403 });
+    const auth = requireRole(req, ['admin']);
+    if (!auth.authorized || !auth.session) {
+      return auth.response!;
     }
 
-    const body = await req.json();
-    const parsed = settingsUpdateSchema.safeParse(body);
+    const bodyResult = await readJsonBody(req, 16 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = settingsUpdateSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       const firstIssue = parsed.error.issues[0];
       return NextResponse.json(
@@ -49,13 +51,14 @@ export async function PATCH(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = getSessionFromRequest(req);
-    if (!session || session.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized: Admin role required' }, { status: 403 });
+    const auth = requireRole(req, ['admin']);
+    if (!auth.authorized || !auth.session) {
+      return auth.response!;
     }
 
-    const body = await req.json();
-    const parsed = createUserSchema.safeParse(body);
+    const bodyResult = await readJsonBody(req, 16 * 1024);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = createUserSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       const firstIssue = parsed.error.issues[0];
       return NextResponse.json(
