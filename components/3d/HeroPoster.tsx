@@ -14,16 +14,14 @@ export default function HeroPoster() {
       }`}
       aria-label="Housing society building skyline preview"
     >
-      {/* Subtle background ambience */}
+      {/* Static radial gradients (zero GPU blur filter cost) */}
       <div
-        className={`absolute top-1/4 left-1/4 w-96 h-96 rounded-full blur-[120px] pointer-events-none ${
-          isLight ? 'bg-cyan-400/15' : 'bg-cyan-500/8'
-        }`}
-      />
-      <div
-        className={`absolute bottom-1/3 right-1/4 w-96 h-96 rounded-full blur-[140px] pointer-events-none ${
-          isLight ? 'bg-violet-400/15' : 'bg-violet-600/10'
-        }`}
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background: isLight
+            ? 'radial-gradient(circle at 25% 32%, rgba(6, 182, 212, 0.14) 0%, transparent 45%), radial-gradient(circle at 75% 60%, rgba(139, 92, 246, 0.14) 0%, transparent 48%)'
+            : 'radial-gradient(circle at 25% 32%, rgba(6, 182, 212, 0.12) 0%, transparent 45%), radial-gradient(circle at 75% 60%, rgba(139, 92, 246, 0.14) 0%, transparent 48%)',
+        }}
       />
 
       {/* Architectural Skyline Vector Silhouette */}

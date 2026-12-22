@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { IComplaint, IDigest, ComplaintStatus } from '@/types';
 import DailyDigestCard from '@/components/dashboard/DailyDigestCard';
@@ -382,46 +382,58 @@ export default function DashboardPage() {
     loadDashboardData();
   };
 
-  // Filter complaints if a tower/wing is selected in the 3D map
-  const displayedComplaints = selectedWing
-    ? complaints.filter((c) => c.wing === selectedWing)
-    : complaints;
-
-  // ----------------- SECTION 6 METRIC COMPUTATIONS -----------------
-  // 6.1 Committee Time Saved
-  const totalRawMessages = complaints.reduce(
-    (acc, c) => acc + (c.reportCount || 1),
-    0
-  ) + 14;
-  const totalTicketsCreated = complaints.length;
-  const duplicatesMergedCount = complaints.reduce(
-    (acc, c) => acc + Math.max(0, (c.reportCount || 1) - 1),
-    0
-  );
-  // Formula: 1.5 minutes saved per message triaged
-  const estimatedMinutesSaved = Math.round(totalRawMessages * 1.5);
-  const estimatedHoursSaved = (estimatedMinutesSaved / 60).toFixed(1);
-
-  // 6.2 Recurring Issues Detection
-  const liftBComplaints = complaints.filter(
-    (c) =>
-      (c.category === 'lift' && c.wing === 'B') ||
-      c.summary.toLowerCase().includes('lift b') ||
-      c.originalText.toLowerCase().includes('lift b')
+  // Filter complaints if a tower/wing is selected in the society map (memoized)
+  const displayedComplaints = useMemo(
+    () => (selectedWing ? complaints.filter((c) => c.wing === selectedWing) : complaints),
+    [complaints, selectedWing]
   );
 
-  const waterWingAComplaints = complaints.filter(
-    (c) =>
-      c.category === 'water' &&
-      (c.wing === 'A' || c.summary.toLowerCase().includes('wing a'))
-  );
+  // Operational telemetry calculations (memoized)
+  const {
+    totalRawMessages,
+    totalTicketsCreated,
+    duplicatesMergedCount,
+    estimatedMinutesSaved,
+    estimatedHoursSaved,
+    liftBComplaints,
+    waterWingAComplaints,
+    overriddenCount,
+    aiAccuracyPercent,
+  } = useMemo(() => {
+    const rawMsgs = complaints.reduce((acc, c) => acc + (c.reportCount || 1), 0) + 14;
+    const total = complaints.length;
+    const dupes = complaints.reduce((acc, c) => acc + Math.max(0, (c.reportCount || 1) - 1), 0);
+    const estMins = Math.round(rawMsgs * 1.5);
+    const liftB = complaints.filter(
+      (c) =>
+        (c.category === 'lift' && c.wing === 'B') ||
+        c.summary.toLowerCase().includes('lift b') ||
+        c.originalText.toLowerCase().includes('lift b')
+    );
+    const waterA = complaints.filter(
+      (c) =>
+        c.category === 'water' &&
+        (c.wing === 'A' || c.summary.toLowerCase().includes('wing a'))
+    );
+    const overridden = complaints.filter((c) => c.aiOverridden).length;
+    const denom = total || 1;
 
-  // 6.4 AI Accuracy Telemetry
-  const overriddenCount = complaints.filter((c) => c.aiOverridden).length;
-  const totalTriaged = complaints.length || 1;
-  const aiAccuracyPercent = Math.round(
-    ((totalTriaged - overriddenCount) / totalTriaged) * 100
-  );
+    return {
+      totalRawMessages: rawMsgs,
+      totalTicketsCreated: total,
+      duplicatesMergedCount: dupes,
+      estimatedMinutesSaved: estMins,
+      estimatedHoursSaved: (estMins / 60).toFixed(1),
+      liftBComplaints: liftB,
+      waterWingAComplaints: waterA,
+      overriddenCount: overridden,
+      aiAccuracyPercent: Math.round(((denom - overridden) / denom) * 100),
+    };
+  }, [complaints]);
+
+  const handleSelectComplaint = useCallback((c: IComplaint) => {
+    setActiveDrawerComplaint(c);
+  }, []);
 
   if (authLoading) {
     return (
@@ -717,7 +729,7 @@ export default function DashboardPage() {
         <KanbanBoard
           complaints={displayedComplaints}
           loading={dataLoading}
-          onSelectComplaint={(c) => setActiveDrawerComplaint(c)}
+          onSelectComplaint={handleSelectComplaint}
           onUpdateStatus={handleUpdateStatus}
         />
       )}
@@ -725,7 +737,7 @@ export default function DashboardPage() {
       {activeTab === 'queue' && (
         <PriorityQueueTable
           complaints={displayedComplaints}
-          onSelectComplaint={(c) => setActiveDrawerComplaint(c)}
+          onSelectComplaint={handleSelectComplaint}
           onBulkResolve={handleBulkResolve}
           onBulkMerge={handleBulkMerge}
         />

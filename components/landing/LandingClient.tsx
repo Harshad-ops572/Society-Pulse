@@ -7,8 +7,6 @@ import { useRouter } from 'next/navigation';
 import { MotionConfig, motion } from 'framer-motion';
 import { useLanguage } from '@/components/LanguageContext';
 import HeroPoster from '@/components/3d/HeroPoster';
-import ChaosToClarity from '@/components/landing/ChaosToClarity';
-import LiveTriageDemo from '@/components/landing/LiveTriageDemo';
 import {
   ShieldAlert,
   ArrowRight,
@@ -28,10 +26,23 @@ import {
   Search,
 } from 'lucide-react';
 
-// Optional background-only 3D scene — never blocks first paint
+// Optional background-only 3D scene — never blocks first paint, mounted on idle
 const HeroScene = dynamic(() => import('@/components/3d/HeroScene'), {
   ssr: false,
   loading: () => null,
+});
+
+// Lazy-load below-the-fold interactive landing sections with reserved heights to avoid CLS
+const ChaosToClarity = dynamic(() => import('@/components/landing/ChaosToClarity'), {
+  loading: () => (
+    <div className="w-full min-h-[700px] section-band border-y" aria-hidden="true" />
+  ),
+});
+
+const LiveTriageDemo = dynamic(() => import('@/components/landing/LiveTriageDemo'), {
+  loading: () => (
+    <div className="w-full max-w-5xl mx-auto py-16 px-4 sm:px-6 min-h-[460px]" aria-hidden="true" />
+  ),
 });
 
 interface PublicStats {
@@ -69,9 +80,26 @@ export default function LandingClient() {
   const [stats, setStats] = useState<PublicStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [sceneReady, setSceneReady] = useState(false);
+  const [mount3D, setMount3D] = useState(false);
   const [demoLoginLoading, setDemoLoginLoading] = useState(false);
 
   const allow3D = useSyncExternalStore(subscribeMedia, getAllow3DSnapshot, () => false);
+
+  // Mount optional 3D hero only after the main thread is idle
+  useEffect(() => {
+    if (!allow3D) return;
+    type IdleWin = Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const w = window as IdleWin;
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(() => setMount3D(true), { timeout: 1500 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => setMount3D(true), 250);
+    return () => window.clearTimeout(timer);
+  }, [allow3D]);
 
   useEffect(() => {
     let active = true;
@@ -178,7 +206,7 @@ export default function LandingClient() {
           {/* Always paint lightweight HeroPoster first so 3D never blocks first paint */}
           <div className="absolute inset-0 z-0" aria-hidden="true">
             <HeroPoster />
-            {allow3D && (
+            {allow3D && mount3D && (
               <div
                 className={`absolute inset-0 transition-opacity duration-700 ${
                   sceneReady ? 'opacity-75' : 'opacity-0 pointer-events-none'
@@ -197,7 +225,7 @@ export default function LandingClient() {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.4 }}
-                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-cyan-300 text-xs font-semibold uppercase tracking-wider"
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-cyan-300 text-xs font-semibold uppercase tracking-wider"
               >
                 <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
                 <span>{t.tagline}</span>
@@ -288,13 +316,17 @@ export default function LandingClient() {
         </section>
 
         {/* 2. CHAOS TO CLARITY (12 messages → 3 tickets) directly under Hero */}
-        <ChaosToClarity />
+        <div className="below-fold-tall">
+          <ChaosToClarity />
+        </div>
 
         {/* 3. LIVE TRIAGE DEMO SANDBOX */}
-        <LiveTriageDemo />
+        <div className="below-fold-section">
+          <LiveTriageDemo />
+        </div>
 
         {/* 4. HOW IT WORKS IN 3 STEPS */}
-        <section className="w-full py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-white/10">
+        <section className="below-fold-section w-full py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-white/10">
           <div className="text-center max-w-2xl mx-auto space-y-2 mb-10">
             <h2 className="text-2xl sm:text-3xl font-black text-slate-100 tracking-tight">
               {t.howItWorksTitle}
@@ -324,7 +356,7 @@ export default function LandingClient() {
         </section>
 
         {/* 5. PRIVACY & TRUST SECTION */}
-        <section className="w-full py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-white/10">
+        <section className="below-fold-section w-full py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-white/10">
           <div className="glass-panel rounded-3xl p-8 sm:p-12 shadow-xl space-y-8">
             <div className="text-center max-w-2xl mx-auto space-y-2">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 text-xs font-bold uppercase tracking-wider">
@@ -362,7 +394,7 @@ export default function LandingClient() {
         </section>
 
         {/* 6. FINAL RESIDENT CTA */}
-        <section className="w-full py-16 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto text-center">
+        <section className="below-fold-section w-full py-16 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto text-center">
           <div className="glass-panel rounded-3xl p-8 sm:p-12 border border-cyan-500/25 shadow-xl space-y-5">
             <h2 className="text-2xl sm:text-3xl font-black text-slate-100 tracking-tight">
               {t.finalCtaTitle}
@@ -392,7 +424,7 @@ export default function LandingClient() {
         {/* SEPARATE "FOR COMMITTEES" AREA (keeps evaluators & admins separate from resident flow) */}
         <section
           aria-labelledby="for-committees-heading"
-          className="w-full py-14 px-4 sm:px-6 lg:px-8 section-band border-t"
+          className="below-fold-section w-full py-14 px-4 sm:px-6 lg:px-8 section-band border-t"
         >
           <div className="max-w-5xl mx-auto glass-panel rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="space-y-2 max-w-xl">

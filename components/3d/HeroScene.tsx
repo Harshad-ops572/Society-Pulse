@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useRef, useMemo } from 'react';
+import React, { useRef, useMemo, useState, useEffect, useLayoutEffect } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Float, OrbitControls } from '@react-three/drei';
+import { Float } from '@react-three/drei';
 import * as THREE from 'three';
 
 // Deterministic pseudo-random helper (pure across renders)
@@ -11,7 +11,7 @@ function seededUnit(seed: number): number {
   return x - Math.floor(x);
 }
 
-// Low-poly Building Tower with glowing windows
+// Low-poly Building Tower with a single instancedMesh for all windows
 function Tower({
   position,
   height,
@@ -24,12 +24,13 @@ function Tower({
   width: number;
   depth: number;
   glowColor?: string;
-  wingLabel: string;
 }) {
   const floors = Math.floor(height / 0.8);
+  const windowCount = floors * 2;
+  const instancedRef = useRef<THREE.InstancedMesh>(null);
 
-  const windowGrids = useMemo(() => {
-    const arr = [];
+  const windowData = useMemo(() => {
+    const arr: Array<{ x: number; y: number; z: number; isLit: boolean }> = [];
     for (let f = 0; f < floors; f++) {
       for (let side = 0; side < 2; side++) {
         const seed = (position[0] + 10) * 31 + (position[2] + 10) * 17 + f * 7 + side;
@@ -44,16 +45,30 @@ function Tower({
     return arr;
   }, [floors, height, width, depth, position]);
 
+  useLayoutEffect(() => {
+    const mesh = instancedRef.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    const litColor = new THREE.Color(glowColor);
+    const dimColor = new THREE.Color('#1e293b');
+
+    windowData.forEach((w, idx) => {
+      dummy.position.set(w.x, w.y, w.z);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(idx, dummy.matrix);
+      mesh.setColorAt(idx, w.isLit ? litColor : dimColor);
+    });
+
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [windowData, glowColor]);
+
   return (
     <group position={position}>
       {/* Tower Body */}
-      <mesh castShadow receiveShadow position={[0, 0, 0]}>
+      <mesh position={[0, 0, 0]}>
         <boxGeometry args={[width, height, depth]} />
-        <meshStandardMaterial
-          color="#151d30"
-          roughness={0.4}
-          metalness={0.7}
-        />
+        <meshStandardMaterial color="#151d30" roughness={0.4} metalness={0.7} />
       </mesh>
 
       {/* Rooftop Parapet / Terrace */}
@@ -64,39 +79,27 @@ function Tower({
 
       {/* Rooftop Water Tank */}
       <mesh position={[0, height / 2 + 0.55, 0]}>
-        <cylinderGeometry args={[0.5, 0.5, 0.7, 16]} />
+        <cylinderGeometry args={[0.5, 0.5, 0.7, 12]} />
         <meshStandardMaterial color="#0284c7" roughness={0.3} metalness={0.6} />
       </mesh>
 
-      {/* Glowing Windows */}
-      {windowGrids.map((w, idx) => (
-        <mesh key={idx} position={[w.x, w.y, w.z]}>
+      {/* Single InstancedMesh for all glowing/dim windows */}
+      {windowCount > 0 && (
+        <instancedMesh ref={instancedRef} args={[undefined, undefined, windowCount]}>
           <planeGeometry args={[0.3, 0.4]} />
-          <meshBasicMaterial
-            color={w.isLit ? glowColor : '#1e293b'}
-            toneMapped={false}
-          />
-        </mesh>
-      ))}
-
-      {/* Rooftop Beacon Light */}
-      <pointLight
-        position={[0, height / 2 + 1, 0]}
-        color={glowColor}
-        intensity={0.8}
-        distance={4}
-      />
+          <meshBasicMaterial color="#ffffff" toneMapped={false} />
+        </instancedMesh>
+      )}
     </group>
   );
 }
 
-// Animated Elevator Shaft and Moving Lift Cabin
+// Animated Elevator Shaft and Moving Lift Cabin (lightweight transparent material)
 function AnimatedLiftShaft({ position }: { position: [number, number, number] }) {
   const liftCabinRef = useRef<THREE.Mesh>(null);
 
   useFrame((state) => {
     if (liftCabinRef.current) {
-      // Oscillate lift cabin up and down between floor 0 and 5
       const t = state.clock.getElapsedTime();
       liftCabinRef.current.position.y = Math.sin(t * 0.8) * 2.2 + 2.5;
     }
@@ -104,26 +107,23 @@ function AnimatedLiftShaft({ position }: { position: [number, number, number] })
 
   return (
     <group position={position}>
-      {/* Glass Lift Column */}
       <mesh position={[0, 2.5, 0]}>
         <boxGeometry args={[0.9, 5.2, 0.9]} />
-        <meshPhysicalMaterial
+        <meshStandardMaterial
           color="#06b6d4"
-          transmission={0.8}
-          opacity={0.35}
           transparent
-          roughness={0.1}
-          metalness={0.9}
+          opacity={0.28}
+          roughness={0.2}
+          metalness={0.6}
         />
       </mesh>
 
-      {/* Moving Lift Cabin with glowing interior */}
       <mesh ref={liftCabinRef} position={[0, 1, 0]}>
         <boxGeometry args={[0.7, 0.8, 0.7]} />
         <meshStandardMaterial
           color="#f8fafc"
           emissive="#06b6d4"
-          emissiveIntensity={1.2}
+          emissiveIntensity={1.1}
           roughness={0.2}
         />
       </mesh>
@@ -132,7 +132,7 @@ function AnimatedLiftShaft({ position }: { position: [number, number, number] })
 }
 
 // Floating Dust Particles in Zero-G
-function ZeroGParticles({ count = 60 }: { count?: number }) {
+function ZeroGParticles({ count = 56 }: { count?: number }) {
   const points = useMemo(() => {
     const coords = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -146,33 +146,22 @@ function ZeroGParticles({ count = 60 }: { count?: number }) {
   return (
     <points>
       <bufferGeometry>
-        <bufferAttribute
-          attach="attributes-position"
-          args={[points, 3]}
-        />
+        <bufferAttribute attach="attributes-position" args={[points, 3]} />
       </bufferGeometry>
-      <pointsMaterial
-        size={0.08}
-        color="#38bdf8"
-        transparent
-        opacity={0.6}
-        sizeAttenuation
-      />
+      <pointsMaterial size={0.08} color="#38bdf8" transparent opacity={0.55} sizeAttenuation />
     </points>
   );
 }
 
-// Ground Plane with Parking Bays and Road
+// Ground Plane with Parking Bays and Road (no shadows)
 function SocietyGround() {
   return (
     <group position={[0, -0.05, 0]}>
-      {/* Dark ground pavement */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[26, 26]} />
         <meshStandardMaterial color="#0b0f19" roughness={0.9} metalness={0.1} />
       </mesh>
 
-      {/* Parking bay striping */}
       {[-3, -1.8, -0.6, 0.6, 1.8, 3].map((x, idx) => (
         <mesh key={idx} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.01, 3.8]}>
           <planeGeometry args={[0.9, 1.8]} />
@@ -180,7 +169,6 @@ function SocietyGround() {
         </mesh>
       ))}
 
-      {/* Tiny Low-Poly Parked Cars */}
       <mesh position={[-1.8, 0.25, 3.8]}>
         <boxGeometry args={[0.7, 0.45, 1.2]} />
         <meshStandardMaterial color="#38bdf8" metalness={0.8} roughness={0.3} />
@@ -193,122 +181,83 @@ function SocietyGround() {
   );
 }
 
-// Scene Root with Sci-Fi 3-Point Lighting and Parallax
+// Scene Root with lightweight rim/fill directional + ambient lighting
 function Scene() {
   const groupRef = useRef<THREE.Group>(null);
 
   useFrame((state) => {
     if (groupRef.current) {
-      // Gentle auto-rotation & parallax
       const t = state.clock.getElapsedTime();
-      groupRef.current.rotation.y = Math.sin(t * 0.15) * 0.15;
+      groupRef.current.rotation.y = Math.sin(t * 0.14) * 0.18;
     }
   });
 
   return (
     <group ref={groupRef}>
-      {/* Sci-Fi 3-Point Lighting Setup:
-          1. Rim Light: strong cyan neon from behind/above
-          2. Key Light: soft cool-white front spot
-          3. Fill Light: dim deep purple opposite key
-      */}
-      <directionalLight
-        position={[6, 12, -8]}
-        intensity={2.2}
-        color="#06b6d4"
-      />
-      <directionalLight
-        position={[-6, 10, -8]}
-        intensity={1.5}
-        color="#ec4899"
-      />
-      <spotLight
-        position={[4, 8, 8]}
-        angle={0.6}
-        penumbra={0.8}
-        intensity={1.2}
-        color="#e0f2fe"
-        castShadow
-      />
-      <ambientLight intensity={0.25} color="#581c87" />
+      <directionalLight position={[6, 12, -8]} intensity={2.0} color="#06b6d4" />
+      <directionalLight position={[-6, 10, -8]} intensity={1.4} color="#ec4899" />
+      <ambientLight intensity={0.4} color="#94a3b8" />
 
-      {/* Float Wrapper for subtle zero-gravity levitation */}
-      <Float speed={1.5} rotationIntensity={0.15} floatIntensity={0.3}>
-        {/* Tower A (Left) */}
-        <Tower
-          position={[-3.6, 2.8, -1]}
-          height={5.6}
-          width={2.2}
-          depth={2}
-          glowColor="#06b6d4"
-          wingLabel="A"
-        />
+      <Float speed={1.2} rotationIntensity={0.12} floatIntensity={0.25}>
+        <Tower position={[-3.6, 2.8, -1]} height={5.6} width={2.2} depth={2} glowColor="#06b6d4" />
+        <Tower position={[-0.8, 3.6, -3.2]} height={7.2} width={2.4} depth={2.2} glowColor="#8b5cf6" />
+        <Tower position={[3.4, 3.1, -1.2]} height={6.2} width={2.2} depth={2} glowColor="#10b981" />
+        <Tower position={[1.5, 2.2, 1.2]} height={4.4} width={2} depth={1.8} glowColor="#f59e0b" />
 
-        {/* Tower B (Center Back - Taller) */}
-        <Tower
-          position={[-0.8, 3.6, -3.2]}
-          height={7.2}
-          width={2.4}
-          depth={2.2}
-          glowColor="#8b5cf6"
-          wingLabel="B"
-        />
-
-        {/* Tower C (Right) */}
-        <Tower
-          position={[3.4, 3.1, -1.2]}
-          height={6.2}
-          width={2.2}
-          depth={2}
-          glowColor="#10b981"
-          wingLabel="C"
-        />
-
-        {/* Tower D (Front Right) */}
-        <Tower
-          position={[1.5, 2.2, 1.2]}
-          height={4.4}
-          width={2}
-          depth={1.8}
-          glowColor="#f59e0b"
-          wingLabel="D"
-        />
-
-        {/* Animated Lift Shaft adjacent to Tower A */}
         <AnimatedLiftShaft position={[-2.1, 0, -1]} />
-
-        {/* Society Ground with Parking */}
         <SocietyGround />
-
-        {/* Floating Particles */}
-        <ZeroGParticles count={70} />
+        <ZeroGParticles count={56} />
       </Float>
     </group>
   );
 }
 
 export default function HeroScene({ onLoaded }: { onLoaded?: () => void }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(true);
+  const [tabVisible, setTabVisible] = useState(() =>
+    typeof document === 'undefined' ? true : !document.hidden
+  );
+
+  useEffect(() => {
+    const el = containerRef.current;
+    const observer =
+      el && typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            ([entry]) => {
+              setInView(entry.isIntersecting);
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+
+    if (observer && el) observer.observe(el);
+
+    const handleVisibility = () => setTabVisible(!document.hidden);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  const active = inView && tabVisible;
+
   return (
-    <div className="w-full h-full relative cursor-grab active:cursor-grabbing">
+    <div ref={containerRef} className="w-full h-full relative pointer-events-none">
       <Canvas
+        frameloop={active ? 'always' : 'never'}
         camera={{ position: [0, 5, 12], fov: 42 }}
-        dpr={[1, 1.5]}
-        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+        dpr={[1, 1.25]}
+        gl={{ antialias: false, alpha: true, powerPreference: 'low-power' }}
         onCreated={() => {
           if (onLoaded) {
-            setTimeout(onLoaded, 50);
+            window.setTimeout(onLoaded, 50);
           }
         }}
       >
         <Scene />
-        <OrbitControls
-          enableZoom={false}
-          enablePan={false}
-          maxPolarAngle={Math.PI / 2.1}
-          minPolarAngle={Math.PI / 4}
-          autoRotate
-          autoRotateSpeed={0.6}
-        />
       </Canvas>
     </div>
   );
