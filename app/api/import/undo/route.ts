@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized. Committee login required.' }, { status: 401 });
     }
 
-    // Role check: Demo users are not permitted to delete data per Section 8
+    // Role check: Demo users are not permitted to delete data
     if (session.role === 'demo') {
       return NextResponse.json(
         { error: 'Demo accounts have read-and-triage privileges only and cannot delete imported data.' },

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/auth';
 import { readJsonBody } from '@/lib/http';
-import { parseWhatsAppExportDetailed } from '@/lib/whatsappParser';
+import { maskPhoneNumbers, parseWhatsAppExportDetailed } from '@/lib/whatsappParser';
 import { triageChatMessages, UNKNOWN_WING } from '@/lib/chatTriage';
 import { connectDB } from '@/lib/db';
 import ComplaintModel from '@/models/Complaint';
@@ -72,24 +72,50 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Parse and normalise export
-    const parsedExport = parseWhatsAppExportDetailed(parsedInput.data.text);
+    // 2. Parse and normalise export (fall back to line-by-line plain messages if no WhatsApp timestamps exist,
+    //    matching the public triage sandbox so copied/pasted chat messages work in demo & committee mode).
+    const maskedText = maskPhoneNumbers(parsedInput.data.text);
+    const parsedExport = parseWhatsAppExportDetailed(maskedText);
     if (parsedExport.error === 'empty') {
       return NextResponse.json(
         { error: 'Chat export is empty. Please paste or upload a WhatsApp .txt export.' },
         { status: 400 }
       );
     }
+
+    let messagesToTriage = parsedExport.messages;
+    let parseMode: 'whatsapp' | 'plain_lines' = 'whatsapp';
+
     if (parsedExport.error === 'unparseable') {
-      return NextResponse.json(
-        {
-          error:
-            'Could not recognise WhatsApp message timestamps in this text. Please export using WhatsApp → More → Export chat → Without media.',
-        },
-        { status: 400 }
-      );
-    }
-    if (parsedExport.messages.length === 0) {
+      const plainLines = maskedText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length >= 3);
+
+      if (plainLines.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              'Could not recognise WhatsApp message timestamps or readable messages in this text. Please export using WhatsApp → More → Export chat → Without media, or paste one complaint per line.',
+          },
+          { status: 400 }
+        );
+      }
+
+      parseMode = 'plain_lines';
+      messagesToTriage = plainLines.map((line, idx) => {
+        const colonIdx = line.indexOf(':');
+        const hasSender = colonIdx > 0 && colonIdx <= 40 && !line.slice(0, colonIdx).includes('http');
+        const sender = hasSender ? line.slice(0, colonIdx).trim() : `Resident ${idx + 1}`;
+        const text = hasSender ? line.slice(colonIdx + 1).trim() : line;
+        return {
+          timestamp: 'Pasted',
+          isoDate: null,
+          sender: sender || `Resident ${idx + 1}`,
+          text: text || line,
+        };
+      });
+    } else if (messagesToTriage.length === 0) {
       return NextResponse.json(
         {
           error: `Found ${parsedExport.totalLinesMatched} line(s), but all were system notices or media placeholders. No resident messages to triage.`,
@@ -99,7 +125,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 3. Run shared triage engine (Gemini + Zod when configured, heuristic 24h clustering fallback)
-    const result = await triageChatMessages(parsedExport.messages);
+    const result = await triageChatMessages(messagesToTriage);
 
     // 4. Read-only duplicate warning check against existing OPEN ('new' or 'in_progress') complaints
     //    of the same category + wing created in the last 7 days. Never modifies existing data.
@@ -168,6 +194,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       aiSource: result.aiSource,
+      parseMode,
       stats: {
         totalMessages: result.stats.totalMessages,
         noiseSkipped: result.stats.noiseSkipped + parsedExport.systemLinesSkipped,
