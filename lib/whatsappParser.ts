@@ -1,97 +1,234 @@
 export interface ParsedWhatsAppMessage {
   timestamp: string;
+  isoDate: string | null;
   sender: string;
   text: string;
 }
 
-// System event patterns to ignore
-const SYSTEM_PATTERNS = [
-  /Messages and calls are end-to-end encrypted/i,
-  /created group/i,
-  /added you/i,
-  /changed the subject/i,
-  /changed the group/i,
-  /left the group/i,
-  /removed/i,
-  /<Media omitted>/i,
-  /image omitted/i,
-  /audio omitted/i,
-  /sticker omitted/i,
-  /video omitted/i,
-  /document omitted/i,
-  /Contact card omitted/i,
-  /security code changed/i,
-  /This message was deleted/i,
-  /You deleted this message/i,
+export interface WhatsAppParseResult {
+  messages: ParsedWhatsAppMessage[];
+  totalLinesMatched: number;
+  systemLinesSkipped: number;
+  error: 'empty' | 'unparseable' | null;
+}
+
+const MAX_PARSED_MESSAGES = 500;
+
+// Exact/anchored media and deleted-message placeholders emitted inside "Sender: <placeholder>"
+const MEDIA_OR_DELETED_PATTERNS: RegExp[] = [
+  /^<Media omitted>$/i,
+  /^(?:image|audio|sticker|video|document|gif)\s+omitted$/i,
+  /^Contact card omitted$/i,
+  /^This message was deleted\.?$/i,
+  /^You deleted this message\.?$/i,
+  /^Waiting for this message\.?$/i,
 ];
 
-// Mask phone numbers to preserve resident privacy
-export function maskPhoneNumbers(rawText: string): string {
-  return rawText
-    .replace(/(\+91[\s-]?)?([6-9]\d{4})[\s-]?(\d{5})/g, '+91 $2 •••••')
-    .replace(/\b(\d{5})[\s-](\d{5})\b/g, '$1 •••••');
+// System-notice patterns tested against timestamped lines WITHOUT a resident "Sender:" colon
+// (or exact end-to-end encryption / security notices). Never tested against ordinary resident prose.
+const SYSTEM_EVENT_PATTERNS: RegExp[] = [
+  /Messages and calls are end-to-end encrypted/i,
+  /security code (?:with .+ )?changed/i,
+  /created (?:the )?group/i,
+  /added you/i,
+  /\b.+?\s+added\s+.+/i,
+  /changed the subject/i,
+  /changed the group/i,
+  /changed this group's (?:icon|description|settings)/i,
+  /left(?:\s+the group)?\.?$/i,
+  /\bremoved you\b/i,
+  /\byou were removed\b/i,
+  /\b.+?\s+removed\s+.+/i,
+  /joined using this group's invite link/i,
+  /pinned a message/i,
+];
+
+const EXACT_ENCRYPTION_NOTICE =
+  /^(?:Messages and calls are end-to-end encrypted|Your security code with)/i;
+
+/**
+ * Strips invisible directional markers and BOM, and normalises narrow/non-breaking spaces
+ * (commonly emitted by iOS & newer Android WhatsApp exports) to a plain ASCII space.
+ */
+export function normaliseExportLine(line: string): string {
+  return line
+    .replace(/[\uFEFF\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[\u202F\u00A0]/g, ' ')
+    .trim();
 }
 
 /**
- * Parses raw WhatsApp exported text (supporting Android 12h/24h and iOS formats).
- * Merges multi-line messages and strips system announcements.
+ * Masks Indian mobile numbers (with/without +91, 0, spaces, or hyphens) to protect resident privacy.
  */
-export function parseWhatsAppExport(rawText: string): ParsedWhatsAppMessage[] {
-  const sanitized = maskPhoneNumbers(rawText);
-  const lines = sanitized.split(/\r?\n/);
+export function maskPhoneNumbers(rawText: string): string {
+  return rawText
+    .replace(/(?:\+91[\s-]?|(?<!\d)91[\s-]|(?<!\d)0)?([6-9]\d{4})[\s-]?(\d{5})(?!\d)/g, '+91 $1 •••••')
+    .replace(/(?<!\d)(\d{5})[\s-](\d{5})(?!\d)/g, '$1 •••••');
+}
+
+/**
+ * Parses WhatsApp date/time strings supporting dd/mm/yy(yy), mm/dd/yy(yy),
+ * 12h/24h clocks, optional seconds, and am/pm/a.m./p.m.
+ * When both day and month are <= 12, defaults to dd/mm (Indian convention).
+ */
+export function parseWhatsAppTimestamp(raw: string): Date | null {
+  const cleaned = normaliseExportLine(raw);
+  const m = cleaned.match(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(a\.?\s*m\.?|p\.?\s*m\.?))?$/i
+  );
+  if (!m) return null;
+
+  const part1 = Number(m[1]);
+  const part2 = Number(m[2]);
+  let year = Number(m[3]);
+  let hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = m[6] ? Number(m[6]) : 0;
+  const meridiem = m[7] ? m[7].replace(/[.\s]/g, '').toLowerCase() : '';
+
+  if (year < 100) year += 2000;
+
+  let day = part1;
+  let month = part2;
+  if (part1 <= 12 && part2 > 12) {
+    // mm/dd format
+    month = part1;
+    day = part2;
+  } else if (part1 > 12 && part2 <= 12) {
+    // dd/mm format
+    day = part1;
+    month = part2;
+  }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+  if (meridiem === 'pm' && hour < 12) hour += 12;
+  if (meridiem === 'am' && hour === 12) hour = 0;
+
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+    return null;
+  }
+
+  const dt = new Date(year, month - 1, day, hour, minute, second);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+const TIMESTAMP_PATTERN =
+  '\\d{1,2}\\/\\d{1,2}\\/\\d{2,4},?\\s+\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*(?:a\\.?\\s*m\\.?|p\\.?\\s*m\\.?))?';
+
+const ANDROID_MSG_REGEX = new RegExp(`^(${TIMESTAMP_PATTERN})\\s+-\\s+([^:]+):\\s*(.*)$`, 'i');
+const ANDROID_SYS_REGEX = new RegExp(`^(${TIMESTAMP_PATTERN})\\s+-\\s+(.+)$`, 'i');
+const IOS_MSG_REGEX = new RegExp(`^\\[(${TIMESTAMP_PATTERN})\\]\\s+([^:]+):\\s*(.*)$`, 'i');
+const IOS_SYS_REGEX = new RegExp(`^\\[(${TIMESTAMP_PATTERN})\\]\\s+(.+)$`, 'i');
+
+/**
+ * Detailed WhatsApp export parser distinguishing empty input, unparseable formats,
+ * system lines, and multi-line resident messages.
+ */
+export function parseWhatsAppExportDetailed(rawText: string): WhatsAppParseResult {
+  if (!rawText || !rawText.trim()) {
+    return { messages: [], totalLinesMatched: 0, systemLinesSkipped: 0, error: 'empty' };
+  }
+
+  const masked = maskPhoneNumbers(rawText);
+  const lines = masked.split(/\r?\n/);
+
   const messages: ParsedWhatsAppMessage[] = [];
-
-  // Matchers:
-  // Android: "29/09/26, 08:14 - Sender: Message" or "29/09/2026, 08:14 am - Sender: Message"
-  const androidRegex = /^(\d{1,2}\/\d{1,2}\/\d{2,4},\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s+[ap]m)?)\s+-\s+([^:]+):\s*(.*)$/i;
-
-  // iOS: "[29/09/26, 8:14:22 AM] Sender: Message"
-  const iosRegex = /^\[(\d{1,2}\/\d{1,2}\/\d{2,4},\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s+[ap]m)?)\]\s+([^:]+):\s*(.*)$/i;
-
+  let totalLinesMatched = 0;
+  let systemLinesSkipped = 0;
   let currentMsg: ParsedWhatsAppMessage | null = null;
 
-  for (const line of lines) {
-    const trimmed = line.trim();
+  const flushCurrent = () => {
+    if (currentMsg) {
+      messages.push(currentMsg);
+      currentMsg = null;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = normaliseExportLine(rawLine);
     if (!trimmed) continue;
 
-    const androidMatch = trimmed.match(androidRegex);
-    const iosMatch = trimmed.match(iosRegex);
-    const match = androidMatch || iosMatch;
+    // 1. Check standard timestamped message lines ("Sender: text")
+    const msgMatch = trimmed.match(ANDROID_MSG_REGEX) || trimmed.match(IOS_MSG_REGEX);
+    if (msgMatch) {
+      flushCurrent();
+      totalLinesMatched += 1;
 
-    if (match) {
-      if (currentMsg) {
-        messages.push(currentMsg);
+      const [, rawTimestamp, rawSender, rawBody] = msgMatch;
+      const timestamp = rawTimestamp.trim();
+      const sender = normaliseExportLine(rawSender);
+      const body = normaliseExportLine(rawBody);
+
+      const isPlaceholder =
+        body.length === 0 ||
+        MEDIA_OR_DELETED_PATTERNS.some((p) => p.test(body)) ||
+        EXACT_ENCRYPTION_NOTICE.test(body);
+
+      if (isPlaceholder) {
+        systemLinesSkipped += 1;
+        continue;
       }
 
-      const [, timestamp, sender, text] = match;
+      const parsedDate = parseWhatsAppTimestamp(timestamp);
+      currentMsg = {
+        timestamp,
+        isoDate: parsedDate ? parsedDate.toISOString() : null,
+        sender,
+        text: body,
+      };
+      continue;
+    }
 
-      // Skip system notices
-      const isSystem = SYSTEM_PATTERNS.some((pattern) => pattern.test(text) || pattern.test(sender));
-      if (!isSystem && text.trim().length > 0) {
-        currentMsg = {
-          timestamp: timestamp.trim(),
-          sender: sender.trim(),
-          text: text.trim(),
-        };
+    // 2. Check timestamped system event lines (no "Sender:" colon)
+    const sysMatch = trimmed.match(ANDROID_SYS_REGEX) || trimmed.match(IOS_SYS_REGEX);
+    if (sysMatch) {
+      flushCurrent();
+      totalLinesMatched += 1;
+
+      const [, , systemText] = sysMatch;
+      const cleanSys = normaliseExportLine(systemText);
+      const isKnownSystem = SYSTEM_EVENT_PATTERNS.some((p) => p.test(cleanSys));
+      if (isKnownSystem || cleanSys.length > 0) {
+        systemLinesSkipped += 1;
+      }
+      continue;
+    }
+
+    // 3. Multi-line continuation of the active resident message
+    if (currentMsg) {
+      if (MEDIA_OR_DELETED_PATTERNS.some((p) => p.test(trimmed))) {
+        systemLinesSkipped += 1;
       } else {
-        currentMsg = null;
+        currentMsg.text += ` ${trimmed}`;
       }
-    } else if (currentMsg) {
-      // Append multi-line message continuation
-      currentMsg.text += ` ${trimmed}`;
     }
   }
 
-  if (currentMsg) {
-    messages.push(currentMsg);
+  flushCurrent();
+
+  if (totalLinesMatched === 0) {
+    return { messages: [], totalLinesMatched: 0, systemLinesSkipped: 0, error: 'unparseable' };
   }
 
-  // Cap at 500 messages
-  return messages.slice(0, 500);
+  return {
+    messages: messages.slice(0, MAX_PARSED_MESSAGES),
+    totalLinesMatched,
+    systemLinesSkipped,
+    error: null,
+  };
 }
 
-// Built-in realistic ~40-message Hinglish sample chat for the "Load Sample Chat" button
+/**
+ * Backwards-compatible wrapper returning parsed resident messages (capped at 500).
+ */
+export function parseWhatsAppExport(rawText: string): ParsedWhatsAppMessage[] {
+  return parseWhatsAppExportDetailed(rawText).messages;
+}
+
+// Built-in realistic Hinglish sample chat for the "Load Sample Chat" button
 export const SAMPLE_WHATSAPP_CHAT = `29/09/2026, 08:00 - Greenwood Palms Official: Messages and calls are end-to-end encrypted.
+29/09/2026, 08:02 - Secretary removed Old Vendor
 29/09/2026, 08:05 - Sharmaji (B-402): Good morning everyone 🙏 Have a blessed Tuesday!
 29/09/2026, 08:07 - Rajesh (A-102): Good morning
 29/09/2026, 08:12 - Priya (B-301): Lift B firse band hai! Subah se 4th floor pe atki hui hai. Baccho ko school ke liye stair se jana pada.

@@ -1,13 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/auth';
-import { parseWhatsAppExport, ParsedWhatsAppMessage } from '@/lib/whatsappParser';
-import { heuristicTriage } from '@/lib/ai';
+import { parseWhatsAppExportDetailed } from '@/lib/whatsappParser';
+import { triageChatMessages, UNKNOWN_WING } from '@/lib/chatTriage';
+import { connectDB } from '@/lib/db';
+import ComplaintModel from '@/models/Complaint';
 import { ComplaintCategory, UrgencyLevel } from '@/types';
 import { z } from 'zod';
+
+const MAX_IMPORT_BYTES = 200 * 1024; // 200 KB server-side limit
+const DUPLICATE_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 const importInputSchema = z.object({
   text: z.string().min(10, 'Chat text must contain at least 10 characters'),
 });
+
+export interface PossibleDuplicateInfo {
+  complaintId: string;
+  summary: string;
+  status: string;
+  createdAt: string;
+}
 
 export interface CandidateImportTicket {
   candidateId: string;
@@ -24,6 +36,8 @@ export interface CandidateImportTicket {
   resolutionNote?: string;
   isSafetyRisk: boolean;
   messages: string[];
+  firstTimestamp?: string | null;
+  possibleDuplicate?: PossibleDuplicateInfo | null;
 }
 
 export async function POST(req: NextRequest) {
@@ -33,134 +47,131 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized. Committee login required.' }, { status: 401 });
     }
 
-    const body = await req.json();
-    const parsedInput = importInputSchema.safeParse(body);
-    if (!parsedInput.success) {
-      return NextResponse.json({ error: 'Invalid input', details: parsedInput.error.issues }, { status: 400 });
+    const body = await req.json().catch(() => ({}));
+    const rawText = typeof body?.text === 'string' ? body.text : '';
+
+    // 1. Strict 200 KB server-side byte limit checked BEFORE parsing
+    if (Buffer.byteLength(rawText, 'utf8') > MAX_IMPORT_BYTES) {
+      return NextResponse.json(
+        {
+          error:
+            'Chat export exceeds the 200 KB limit. Please export a shorter date range from WhatsApp.',
+        },
+        { status: 413 }
+      );
     }
 
-    // 1. Parse and sanitize messages
-    const messages = parseWhatsAppExport(parsedInput.data.text);
-    if (messages.length === 0) {
+    const parsedInput = importInputSchema.safeParse(body);
+    if (!parsedInput.success) {
       return NextResponse.json(
-        { error: 'No valid user messages found in chat export. Please check format.' },
+        { error: 'Invalid input', details: parsedInput.error.issues },
         { status: 400 }
       );
     }
 
-    // 2. Identify noise vs complaint keywords
-    const noiseKeywords = [
-      'good morning',
-      'good night',
-      'happy',
-      'namaste',
-      'radhe radhe',
-      'ram ram',
-      'diwali',
-      'congrats',
-      'thank you',
-      'thanks',
-      'anyone knows',
-      'courier',
-    ];
-
-    const resolutionKeywords = [
-      'fixed',
-      'done now',
-      'removed car',
-      'water restored',
-      'paani aa gaya',
-      'staff dispatched',
-      'resolved',
-      'working now',
-      'turned off power',
-      'valve opened',
-    ];
-
-    // 3. Group and extract candidate complaints
-    const candidateMap = new Map<string, CandidateImportTicket>();
-    let candidateIndex = 1;
-
-    for (const msg of messages) {
-      const lowerText = msg.text.toLowerCase();
-
-      // Check if message is a resolution confirmation for a previous issue
-      const isResolution = resolutionKeywords.some((k) => lowerText.includes(k));
-
-      // Extract sender wing & flat if in format "Name (B-402)" or "A-302"
-      let wing = 'A';
-      let flat = 'Common';
-      let residentName = msg.sender;
-
-      const flatMatch = msg.sender.match(/\b([A-D])\s*[-/]?\s*(\d{2,4})\b/i);
-      if (flatMatch) {
-        wing = flatMatch[1].toUpperCase();
-        flat = `${wing}-${flatMatch[2]}`;
-        residentName = msg.sender.replace(/\([^)]*\)/, '').trim();
-      }
-
-      // Check if message is purely conversational noise
-      const isNoise = noiseKeywords.some((k) => lowerText.includes(k));
-      if (isNoise && !lowerText.includes('lift') && !lowerText.includes('water') && !lowerText.includes('spark')) {
-        continue;
-      }
-
-      // Run fast NLP heuristic classification
-      const triage = heuristicTriage(msg.text, wing, flat);
-
-      // Filter out low urgency "other" conversational chatter
-      if (triage.category === 'other' && triage.urgencyScore < 45 && !triage.isSafetyRisk) {
-        continue;
-      }
-
-      // Duplicate clustering key by Category + Wing (e.g. "lift-B", "water-A")
-      const clusterKey = `${triage.category}-${wing}`;
-
-      if (candidateMap.has(clusterKey)) {
-        const existing = candidateMap.get(clusterKey)!;
-        existing.reportCount += 1;
-        existing.messages.push(`${msg.sender} (${msg.timestamp}): ${msg.text}`);
-        existing.urgencyScore = Math.min(100, Math.max(existing.urgencyScore, triage.urgencyScore + 5));
-        if (triage.isSafetyRisk) {
-          existing.isSafetyRisk = true;
-          existing.urgency = 'critical';
-        }
-        if (isResolution) {
-          existing.likelyResolved = true;
-          existing.resolutionNote = `Follow-up from ${msg.sender}: "${msg.text}"`;
-        }
-      } else {
-        const candidate: CandidateImportTicket = {
-          candidateId: `CAND-${String(candidateIndex++).padStart(3, '0')}`,
-          summary: triage.summary || msg.text.slice(0, 60),
-          originalText: msg.text,
-          category: triage.category,
-          urgency: triage.urgency,
-          urgencyScore: triage.urgencyScore,
-          wing,
-          flatNumber: flat,
-          residentName,
-          reportCount: 1,
-          likelyResolved: isResolution,
-          resolutionNote: isResolution ? `Follow-up note: "${msg.text}"` : undefined,
-          isSafetyRisk: triage.isSafetyRisk,
-          messages: [`${msg.sender} (${msg.timestamp}): ${msg.text}`],
-        };
-        candidateMap.set(clusterKey, candidate);
-      }
+    // 2. Parse and normalise export
+    const parsedExport = parseWhatsAppExportDetailed(parsedInput.data.text);
+    if (parsedExport.error === 'empty') {
+      return NextResponse.json(
+        { error: 'Chat export is empty. Please paste or upload a WhatsApp .txt export.' },
+        { status: 400 }
+      );
+    }
+    if (parsedExport.error === 'unparseable') {
+      return NextResponse.json(
+        {
+          error:
+            'Could not recognise WhatsApp message timestamps in this text. Please export using WhatsApp → More → Export chat → Without media.',
+        },
+        { status: 400 }
+      );
+    }
+    if (parsedExport.messages.length === 0) {
+      return NextResponse.json(
+        {
+          error: `Found ${parsedExport.totalLinesMatched} line(s), but all were system notices or media placeholders. No resident messages to triage.`,
+        },
+        { status: 400 }
+      );
     }
 
-    const candidates = Array.from(candidateMap.values()).sort(
-      (a, b) => b.urgencyScore - a.urgencyScore
-    );
+    // 3. Run shared triage engine (Gemini + Zod when configured, heuristic 24h clustering fallback)
+    const result = await triageChatMessages(parsedExport.messages);
+
+    // 4. Read-only duplicate warning check against existing OPEN ('new' or 'in_progress') complaints
+    //    of the same category + wing created in the last 7 days. Never modifies existing data.
+    const recentOpenByKey = new Map<string, PossibleDuplicateInfo>();
+    try {
+      const conn = await connectDB();
+      if (conn) {
+        const sevenDaysAgo = new Date(Date.now() - DUPLICATE_LOOKBACK_MS);
+        const existingOpen = await ComplaintModel.find({
+          status: { $in: ['new', 'in_progress'] },
+          archivedAt: null,
+          createdAt: { $gte: sevenDaysAgo },
+        })
+          .select('complaintId category wing summary status createdAt')
+          .sort({ createdAt: -1 })
+          .lean();
+
+        for (const doc of existingOpen) {
+          const key = `${doc.category}|${(doc.wing || '').toUpperCase()}`;
+          if (!recentOpenByKey.has(key)) {
+            recentOpenByKey.set(key, {
+              complaintId: doc.complaintId,
+              summary: doc.summary,
+              status: doc.status,
+              createdAt:
+                doc.createdAt instanceof Date
+                  ? doc.createdAt.toISOString()
+                  : String(doc.createdAt),
+            });
+          }
+        }
+      }
+    } catch (dupErr) {
+      console.warn('Read-only duplicate lookup skipped due to error:', dupErr);
+    }
+
+    const candidates: CandidateImportTicket[] = result.tickets.map((t, i) => {
+      const lookupKey = `${t.category}|${t.wing.toUpperCase()}`;
+      const possibleDuplicate =
+        t.wing !== UNKNOWN_WING && recentOpenByKey.has(lookupKey)
+          ? recentOpenByKey.get(lookupKey)!
+          : null;
+
+      return {
+        candidateId: `CAND-${String(i + 1).padStart(3, '0')}`,
+        summary: t.title,
+        originalText: t.originalText,
+        category: t.category,
+        urgency: t.urgency,
+        urgencyScore: t.urgencyScore,
+        wing: t.wing,
+        flatNumber: t.flatNumber,
+        residentName: t.residentName,
+        reportCount: t.reportsMerged,
+        likelyResolved: t.likelyResolved,
+        resolutionNote: t.resolutionNote,
+        isSafetyRisk: t.isSafetyRisk,
+        messages: t.messages,
+        firstTimestamp: t.firstTimestamp,
+        possibleDuplicate,
+      };
+    });
+
+    const possibleDuplicatesCount = candidates.filter((c) => Boolean(c.possibleDuplicate)).length;
 
     return NextResponse.json({
       success: true,
+      aiSource: result.aiSource,
       stats: {
-        totalMessages: messages.length,
+        totalMessages: result.stats.totalMessages,
+        noiseSkipped: result.stats.noiseSkipped + parsedExport.systemLinesSkipped,
         complaintsFound: candidates.length,
-        criticalCount: candidates.filter((c) => c.urgency === 'critical').length,
-        duplicatesMerged: messages.length - candidates.length,
+        possibleDuplicatesCount,
+        criticalCount: result.stats.criticalCount,
+        duplicatesMerged: result.stats.duplicatesMerged,
       },
       candidates,
     });
