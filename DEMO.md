@@ -48,7 +48,7 @@ Welcome to **SocietyPulse**, the AI complaint triage system replacing chaotic Wh
 
 ### 1:20 - 1:45 | Committee Command Center & 5-Minute AI Digest (`/dashboard`)
 1. Navigate to `/login` or click **"Committee Login"**.
-2. Click the **1-Tap Demo Button**: **"Vikram Malhotra (Admin / President)"**.
+2. Click the **1-Tap Demo Button**: **"Shubham Mandavkar (Admin / President)"**.
 3. Land on `/dashboard`:
    - **Today's 5-Minute AI Digest Card**: Displays counts (*3 urgent, 5 new, 2 overdue, 4 duplicates merged*) and one-line action summaries with 1-tap **Assign / Start / Resolve** shortcuts.
    - **3D Society Map**: Towers glow **Red** (Wing B has critical electrical sparks/lift outage) and **Amber** (Wing A water outage). Click **Tower B** to filter complaints instantly.

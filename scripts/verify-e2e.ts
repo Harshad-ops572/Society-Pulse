@@ -101,7 +101,7 @@ async function runVerification() {
       body: JSON.stringify({
         status: 'assigned',
         assignedTo: 'Otis AMC Engineer Mr. Rakesh',
-        actorName: 'Vikram Malhotra',
+        actorName: 'Shubham Mandavkar',
       }),
     }
   );
